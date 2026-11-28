@@ -1,8 +1,9 @@
 # Manual rápido para a equipe do Instituto C.A.S.A.
 
-Este manual descreve a versão integrada com os ajustes finais de usabilidade
-e sua matriz provisória de permissões. As contas e dados de exemplos devem ser fictícios. O técnico
-responsável entrega o atalho ou a pasta de execução e o login individual.
+Este manual descreve os ajustes de usabilidade e a matriz provisória de
+permissões em uso na `feature/integracao-final`. As contas e os dados de
+exemplo devem ser fictícios. O técnico responsável entrega o atalho ou a
+pasta de execução e o login individual.
 
 ## Abrir, entrar e sair
 
@@ -20,9 +21,9 @@ Use **Mostrar** para conferir a senha digitada e **Ocultar** para voltar à
 exibição protegida. Cada formulário abre com a senha oculta. É possível colar
 pelos atalhos ou pelo menu do campo. Copiar e recortar ficam bloqueados nos
 dois modos. Ao criar, redefinir ou alterar uma senha, use de 12 a 128 unidades
-UTF-16 e repita o valor. Alguns emojis ocupam duas unidades. Frases-senha e
-espaços são permitidos. A senha deve ter algum conteúdo além de espaços e
-ficar em uma única linha. Maiúsculas, números e símbolos são opcionais.
+UTF-16 e repita o valor. Alguns emojis ocupam duas unidades. Frases-senha
+podem conter espaços. Inclua conteúdo além de espaços e mantenha a senha em
+uma única linha. Maiúsculas, números e símbolos são opcionais.
 
 ## Painel de controle
 

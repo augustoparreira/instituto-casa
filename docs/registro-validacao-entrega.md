@@ -1,5 +1,36 @@
 # Registro de validação da entrega
 
+## Integração local da usabilidade em 28/11/2026
+
+A `feature/integracao-final` avançou por fast-forward de
+`add761c92e5e39d4a7e6cefb3dad673cb561a311` para
+`03197d99940750db9086495e63d380bea2c40c08`. A árvore
+`d42e95d49009e73573d5e4089a6e02f120e10ca8` coincide com a revisão
+independente. O painel passou a mostrar até cinco adolescentes, com ajuste ao
+espaço e acesso à lista pelo botão **Ver todos**. Os formulários permitem
+mostrar, ocultar e colar senhas e bloqueiam cópia e recorte. O PBKDF2 e a
+compatibilidade com a autenticação legada foram preservados.
+
+| Verificação executada após o fast-forward | Resultado |
+| --- | --- |
+| Compilação da aplicação e dos testes com Java 21 | Aprovada. |
+| Suíte geral JavaFX/JDBC | 218 verificações aprovadas, incluindo os três perfis e o fluxo de Relatórios como Administrador. |
+| Preparação e usabilidade | 78 verificações de preparação e 338 de usabilidade aprovadas. A preparação também cobriu a prévia de Relatórios como Administrador. |
+| Saída de Relatórios | 172 verificações aprovadas com JavaFX e monitor reais e falhas JDBC simuladas. |
+| Autorização sem sessão | As 48 operações protegidas foram negadas. |
+
+As verificações com banco usaram PostgreSQL 18.6 isolado e dados fictícios.
+Os ensaios físicos do Windows documentados anteriormente ficaram fora desta
+rodada. A Equipe Técnica manteve o acesso operacional da matriz anterior,
+incluindo o relatório operacional e as restrições a dados protegidos, PIA,
+relatórios completos e gestão de contas. A proposta experimental continua
+em `feature/correcoes-permissoes-equipe-tecnica`, sujeita à aprovação da ONG.
+
+A revisão independente aprovou a usabilidade com uma ressalva não
+bloqueadora. A política aceita algumas senhas formadas somente por espaços
+Unicode. Nesta validação, a política aceitou uma entrada de 12 espaços
+inseparáveis U+00A0. O caso fica registrado como pendência.
+
 ## Correções de usabilidade
 
 A linha `feature/correcoes-usabilidade` parte de `3278044` e pode ser revisada

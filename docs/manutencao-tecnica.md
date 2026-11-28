@@ -7,10 +7,12 @@ Aplicação Java 21 com JavaFX 21.0.2, JDBC PostgreSQL 42.7.2, FXML e CSS.
 DAOs e modelos; `src/main/resources/View` contém telas, estilos e imagem;
 `sql` contém migrações e carga fictícia; `scripts` contém verificações,
 distribuição e backup. Registre o hash Git e a versão das ferramentas junto
-com qualquer distribuição entregue. Os ajustes finais de usabilidade partem
-de `add761c92e5e39d4a7e6cefb3dad673cb561a311` na `feature/integracao-final`.
-O código integrado dessa base foi validado em
-`8fea8872654a41b4f4a657e0a4403c90f990e651`.
+com qualquer distribuição entregue. A `feature/integracao-final` recebeu as
+correções de usabilidade no commit `03197d99940750db9086495e63d380bea2c40c08`
+por fast-forward a partir de `add761c92e5e39d4a7e6cefb3dad673cb561a311`.
+A matriz anterior continua em vigor. A proposta de ampliação do acesso
+operacional da Equipe Técnica está em
+`feature/correcoes-permissoes-equipe-tecnica` e depende de aprovação da ONG.
 
 ## Preparar e atualizar uma base
 
@@ -33,11 +35,14 @@ senha no menu lateral. Revogação e expiração de sessão protegem operações
 Os formulários de senha compartilham `CampoSenha`, `FormularioNovaSenha`
 e a política de `Senhas`. Novas senhas exigem de 12 a 128 unidades UTF-16,
 como na política já usada pelo Java. Um caractere suplementar, como certos
-emojis, ocupa duas unidades. Uma senha precisa conter pelo menos um caractere
-que não seja espaço em branco. A interface e a validação final usam o mesmo
+emojis, ocupa duas unidades. A interface e a validação final usam o mesmo
 critério de comprimento e recusam controles ISO e separadores de linha e
-parágrafo nas novas senhas. O componente permite colar e bloqueia copiar,
-recortar e arrastar a seleção. A proteção se limita às ações do aplicativo.
+parágrafo nas novas senhas. A validação rejeita entradas vazias ou que
+`String.isBlank()` reconhece como compostas só por espaços. A aceitação de
+senhas compostas apenas por certos espaços Unicode, como U+00A0, permanece
+uma limitação conhecida da política atual. O componente permite colar e
+bloqueia copiar, recortar e arrastar a seleção. A proteção se limita às ações
+do aplicativo.
 O limite de autenticação legada e o formato PBKDF2 permanecem preservados.
 
 Relatórios vincula a edição pendente à sessão desde a primeira alteração.

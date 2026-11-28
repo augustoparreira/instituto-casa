@@ -906,6 +906,7 @@ public class VerificacaoCadastroFrequencia {
                 s.execute("INSERT INTO Responsavel(cpf_responsavel,parentesco,contato_principal) VALUES (" + cpf + ",'Tio',false)");
                 s.execute("INSERT INTO Responsabiliza(cpf_adolescente,cpf_responsavel,parentesco_vinculo,principal) VALUES ("
                         + CPF + "," + cpf + ",'Tio',false)");
+                s.execute("UPDATE Responsabiliza SET principal=(cpf_responsavel=99999999901) WHERE cpf_adolescente=" + CPF);
             }
             var pessoaAntes = carregarPessoaDeTeste(cpf);
             VerificacaoContas.entrar("agenda_teste", "senha fictícia");
@@ -948,14 +949,46 @@ public class VerificacaoCadastroFrequencia {
             verifica(carregarPessoaDeTeste(cpf).equals(pessoaAntes), "As chamadas diretas rejeitadas preservaram Pessoa e a conta");
 
             var responsaveis = new ResponsavelDAO();
-            var vinculo = responsaveis.listarResponsaveis(CPF).stream().filter(r -> r.getCpf()==cpf).findFirst().orElseThrow();
-            vinculo.setParentesco("Tia"); vinculo.setNomeCompleto("Mudança de pessoa não autorizada");
-            verifica(!responsaveis.podeEditarDadosPessoais(cpf) && responsaveis.atualizar(vinculo,CPF)
-                    && responsaveis.listarResponsaveis(CPF).stream().anyMatch(r -> r.getCpf()==cpf && "Tia".equals(r.getParentesco()))
-                    && carregarPessoaDeTeste(cpf).equals(pessoaAntes), "Parentesco de responsável legado pode mudar sem atingir a conta");
+            verifica(!responsaveis.podeEditarDadosPessoais(cpf), "Dados pessoais do responsável com conta estão protegidos");
+            for (var alterarDadoPessoal : List.<java.util.function.Consumer<Responsavel>>of(
+                    r -> r.setNomeCompleto("Nome fictício não autorizado"),
+                    r -> r.setDataNascimento(LocalDate.of(1991, 1, 1)),
+                    r -> r.setContato("43999990002"),
+                    r -> r.setEmail("alteracao@example.invalid"))) {
+                var pedidoMisto = vinculoDeTeste(responsaveis, cpf);
+                pedidoMisto.setParentesco("Tia");
+                pedidoMisto.setContatoPrincipal(true);
+                alterarDadoPessoal.accept(pedidoMisto);
+                rejeita(SecurityException.class, () -> responsaveis.atualizar(pedidoMisto, CPF),
+                        "DAO recusa gravação mista de responsável com conta");
+                var preservado = vinculoDeTeste(responsaveis, cpf);
+                verifica("Tio".equals(preservado.getParentesco()) && !preservado.isContatoPrincipal()
+                                && vinculoDeTeste(responsaveis, 99999999901L).isContatoPrincipal()
+                                && carregarPessoaDeTeste(cpf).equals(pessoaAntes),
+                        "Recusa preserva Pessoa, parentesco e ambos os indicadores de contato principal");
+            }
+            var vinculo = vinculoDeTeste(responsaveis, cpf);
+            vinculo.setParentesco("Tia");
+            vinculo.setContatoPrincipal(true);
+            verifica(responsaveis.atualizar(vinculo, CPF)
+                            && "Tia".equals(vinculoDeTeste(responsaveis, cpf).getParentesco())
+                            && vinculoDeTeste(responsaveis, cpf).isContatoPrincipal()
+                            && !vinculoDeTeste(responsaveis, 99999999901L).isContatoPrincipal()
+                            && carregarPessoaDeTeste(cpf).equals(pessoaAntes),
+                    "Edição exclusiva do vínculo atualiza parentesco e contato principal sem regravar Pessoa");
+
+            verificarFormularioVinculoLegado(janela, responsaveis, cpf);
 
             VerificacaoContas.entrar("admin-teste", VerificacaoContas.SENHA);
+            var vinculoAdmin = vinculoDeTeste(responsaveis, cpf);
+            vinculoAdmin.setNomeCompleto("Nome revisado pelo Administrador");
+            vinculoAdmin.setParentesco("Tio");
+            verifica(responsaveis.atualizar(vinculoAdmin, CPF)
+                            && "Tio".equals(vinculoDeTeste(responsaveis, cpf).getParentesco())
+                            && vinculoAdmin.getNomeCompleto().equals(carregarPessoaDeTeste(cpf).nome()),
+                    "Administrador pode salvar alteração pessoal e de vínculo autorizadas juntas");
             adolescente.setEmail("revisado@example.invalid");
+            adolescente.setNomeCompleto(vinculoAdmin.getNomeCompleto());
             verifica(dao.atualizar(adolescente)
                     && "revisado@example.invalid".equals(new EquipeTecnicaDAO().buscarPorCpf(cpf).getEmail()),
                     "Administrador salva uma alteração autorizada em Pessoa compartilhada");
@@ -976,6 +1009,48 @@ public class VerificacaoCadastroFrequencia {
             janela.close();
             VerificacaoContas.entrar("admin-teste", VerificacaoContas.SENHA);
         }
+    }
+
+    private static Responsavel vinculoDeTeste(ResponsavelDAO dao, long cpf) {
+        return dao.listarResponsaveis(CPF).stream().filter(r -> r.getCpf() == cpf).findFirst().orElseThrow();
+    }
+
+    private static void verificarFormularioVinculoLegado(Stage janela, ResponsavelDAO dao, long cpf) throws Exception {
+        try (var c = ConnectionFactory.getConnection(); var s = c.prepareStatement("UPDATE Pessoa SET email='' WHERE cpf=?")) {
+            s.setLong(1, cpf);
+            s.executeUpdate();
+        }
+        var pessoa = carregarPessoaDeTeste(cpf);
+        var loader = new FXMLLoader(VerificacaoCadastroFrequencia.class.getResource("/View/DetalhesAdolescenteView.fxml"));
+        janela.getScene().setRoot(loader.load());
+        var controlador = (DetalhesAdolescenteController) loader.getController();
+        controlador.carregarDados(new AdolescenteDAO().listarResumoDTO().stream()
+                .filter(jovem -> jovem.getCpf().replaceAll("\\D", "").equals(Long.toString(CPF))).findFirst().orElseThrow());
+        var formulario = DetalhesAdolescenteController.class.getDeclaredMethod("formularioResponsavel", Responsavel.class);
+        formulario.setAccessible(true);
+        var falhaNoDialogo = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        Platform.runLater(() -> {
+            var painel = Window.getWindows().stream().filter(Window::isShowing).map(Window::getScene)
+                    .map(Scene::getRoot).filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElseThrow();
+            try {
+                var parentesco = painel.lookupAll(".text-field").stream().filter(TextField.class::isInstance)
+                        .map(TextField.class::cast)
+                        .filter(campo -> "Ex.: Mãe, Pai, Avó (até 80 caracteres)".equals(campo.getPromptText()))
+                        .findFirst().orElseThrow();
+                parentesco.setText("Avó");
+                Window janelaDialogo = painel.getScene().getWindow();
+                ((Button) painel.lookupButton(painel.getButtonTypes().getFirst())).fire();
+                if (janelaDialogo.isShowing()) throw new AssertionError("O formulário não aceitou salvar o vínculo.");
+                fecharProximoDialogo(ButtonType.OK);
+            } catch (Throwable erro) {
+                falhaNoDialogo.set(erro);
+                ((Button) painel.lookupButton(ButtonType.CANCEL)).fire();
+            }
+        });
+        formulario.invoke(controlador, vinculoDeTeste(dao, cpf));
+        if (falhaNoDialogo.get() != null) throw new AssertionError("Falha no teste do diálogo do responsável.", falhaNoDialogo.get());
+        verifica("Avó".equals(vinculoDeTeste(dao, cpf).getParentesco()) && carregarPessoaDeTeste(cpf).equals(pessoa),
+                "Formulário salva vínculo legítimo com e-mail legado vazio sem converter o valor em nulo");
     }
 
     private static Parent abrirCadastroCompartilhado(Stage janela, long cpf) throws Exception {

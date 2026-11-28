@@ -872,11 +872,12 @@ public class DetalhesAdolescenteController {
         linhaFormulario(grade, 6, "", chkPrincipal);
         Label aviso=new Label("Parentesco e contato principal são definidos para este adolescente. Dados pessoais de um responsável existente são compartilhados.");
         aviso.setWrapText(true); linhaFormulario(grade,7,"",aviso);
+        boolean apenasVinculo = existente != null && !responsavelDAO.podeEditarDadosPessoais(existente.getCpf());
         if(existente!=null) {
             txtNome.setText(existente.getNomeCompleto()); txtCpf.setText(String.format("%011d",existente.getCpf())); txtCpf.setDisable(true);
             dpNascimento.setValue(existente.getDataNascimento()); txtContato.setText(Objects.toString(existente.getContato(),"")); txtEmail.setText(Objects.toString(existente.getEmail(),""));
             txtParentesco.setText(existente.getParentesco()); chkPrincipal.setSelected(existente.isContatoPrincipal());
-            if (!responsavelDAO.podeEditarDadosPessoais(existente.getCpf())) {
+            if (apenasVinculo) {
                 for (Node campo : List.of(txtNome,dpNascimento,txtContato,txtEmail)) campo.setDisable(true);
                 aviso.setText("Edite o parentesco e o contato principal deste vínculo. Dados pessoais compartilhados são administrados separadamente.");
             }
@@ -934,10 +935,10 @@ public class DetalhesAdolescenteController {
         try {
             Responsavel r = new Responsavel();
             r.setCpf(Long.parseLong(Formatadores.soDigitos(txtCpf.getText())));
-            r.setNomeCompleto(txtNome.getText().trim());
-            r.setDataNascimento(dpNascimento.getValue());
-            r.setContato(nuloSeVazio(txtContato.getText()));
-            r.setEmail(nuloSeVazio(txtEmail.getText()));
+            r.setNomeCompleto(apenasVinculo ? existente.getNomeCompleto() : txtNome.getText().trim());
+            r.setDataNascimento(apenasVinculo ? existente.getDataNascimento() : dpNascimento.getValue());
+            r.setContato(apenasVinculo ? existente.getContato() : nuloSeVazio(txtContato.getText()));
+            r.setEmail(apenasVinculo ? existente.getEmail() : nuloSeVazio(txtEmail.getText()));
             r.setParentesco(txtParentesco.getText().trim());
             r.setContatoPrincipal(chkPrincipal.isSelected());
 
@@ -947,6 +948,8 @@ public class DetalhesAdolescenteController {
                 mostrarAlerta(Alert.AlertType.ERROR, "Erro ao salvar",
                         "Não foi possível salvar o responsável.\nVerifique se esse CPF já não está cadastrado.");
             }
+        } catch (br.edu.unespar.trabalho.service.AcessoNegadoException e) {
+            mostrarAlerta(Alert.AlertType.WARNING, "Alteração não autorizada", e.getMessage());
         } catch (IllegalArgumentException e) {
             mostrarAlerta(Alert.AlertType.WARNING, "Dados inválidos", e.getMessage());
         } catch (RuntimeException e) {

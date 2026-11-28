@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)][string]$Banco,
     [Parameter(Mandatory)][string]$Usuario,
     [Parameter(Mandatory)][string]$Arquivo,
-    [switch]$ConfirmarBancoDescartavel
+    [switch]$ConfirmarBancoDescartavel,
+    [switch]$SemInteracao,
+    [string]$DiretorioInventario
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ConfirmarBancoDescartavel) { throw 'Confirme explicitamente que o destino é exclusivamente de testes.' }
@@ -19,7 +21,14 @@ Write-Output (& $restore --version)
 & $restore --list $arquivoCompleto | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Arquivo não reconhecido pelo pg_restore.' }
 $conexao = @('-h', $HostBanco, '-p', $Porta, '-U', $Usuario, '-d', $Banco)
-$inventario = [IO.Path]::GetTempFileName()
+if ($SemInteracao) { $conexao += '--no-password' }
+if ($DiretorioInventario) {
+    $pastaInventario = (Resolve-Path -LiteralPath $DiretorioInventario).Path
+    if (-not [IO.Directory]::Exists($pastaInventario)) { throw 'Diretório de inventário inválido.' }
+    $inventario = Join-Path $pastaInventario ('inventario-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+} else {
+    $inventario = [IO.Path]::GetTempFileName()
+}
 $hostaddrAnterior = [Environment]::GetEnvironmentVariable('PGHOSTADDR', 'Process')
 $servicoAnterior = [Environment]::GetEnvironmentVariable('PGSERVICE', 'Process')
 try {
@@ -49,7 +58,7 @@ WHERE datname = current_database()
 } finally {
     if ($null -ne $hostaddrAnterior) { $env:PGHOSTADDR = $hostaddrAnterior }
     if ($null -ne $servicoAnterior) { $env:PGSERVICE = $servicoAnterior }
-    Remove-Item -LiteralPath $inventario -Force
+    [IO.File]::Delete($inventario)
 }
 Write-Output "RESTAURADO_EM=$Banco"
 Write-Output "SHA256_ORIGEM=$((Get-FileHash -LiteralPath $arquivoCompleto -Algorithm SHA256).Hash)"

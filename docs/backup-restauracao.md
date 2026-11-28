@@ -1,5 +1,8 @@
 # Backup e restauração técnica do PostgreSQL
 
+Para o fluxo automático com criptografia e destino local de ensaio, consulte
+[Protótipo de backup automático](backup-automatico-prototipo.md).
+
 Estes scripts usam `pg_dump`, `pg_restore` e `psql` oficiais. Exigem ferramentas
 PostgreSQL no `PATH`, acesso ao servidor e uma conta apropriada. Informe sempre
 host, porta, banco e usuário; não há destino padrão. Configure autenticação

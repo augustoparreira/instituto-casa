@@ -52,3 +52,6 @@ pgpass.conf
 *.key
 *.p12
 *.pfx
+*.age
+*.age.partial
+*.agekey

@@ -176,6 +176,20 @@
                             </VBox>
                         </HBox>
 
+                        <VBox fx:id="boxRetencao" spacing="8" visible="false" managed="false">
+                            <Label text="Desligamento institucional" styleClass="box-title"/>
+                            <Label fx:id="lblRetencao" styleClass="form-value" wrapText="true"/>
+                            <Label fx:id="lblMedidaVigenteRetencao" styleClass="form-value" wrapText="true"
+                                   text="Há medida vigente. Confira a situação com a equipe responsável."
+                                   visible="false" managed="false"/>
+                            <FlowPane hgap="8" vgap="8">
+                                <Button fx:id="btnDesligar" text="Registrar desligamento" onAction="#registrarDesligamento" styleClass="btn-outline" visible="false" managed="false"/>
+                                <Button fx:id="btnCorrigirDesligamento" text="Corrigir data" onAction="#corrigirDesligamento" styleClass="btn-outline" visible="false" managed="false"/>
+                                <Button fx:id="btnRegistrarRetorno" text="Registrar retorno" onAction="#registrarRetornoInstitucional" styleClass="btn-outline" visible="false" managed="false"/>
+                                <Button fx:id="btnHistoricoDesligamento" text="Ver histórico" onAction="#verHistoricoDesligamento" styleClass="btn-outline" visible="false" managed="false"/>
+                            </FlowPane>
+                        </VBox>
+
                         <Label text="Educação e trabalho" styleClass="box-title" />
                         <HBox spacing="50.0">
                             <VBox spacing="4.0" HBox.hgrow="ALWAYS" minWidth="0" prefWidth="0"><Label text="ESTUDA" styleClass="form-label-mini" /><Label fx:id="lblInfoEstuda" text="-" styleClass="form-value" wrapText="true" /></VBox>

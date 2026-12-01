@@ -5,6 +5,7 @@ import static br.edu.unespar.trabalho.model.Operacao.*;
 import br.edu.unespar.trabalho.dao.AdolescenteDAO;
 import br.edu.unespar.trabalho.model.FrequenciaMensalDTO;
 import br.edu.unespar.trabalho.dao.ComposicaoFamiliarDAO;
+import br.edu.unespar.trabalho.dao.DesligamentoInstitucionalDAO;
 import br.edu.unespar.trabalho.dao.EquipeTecnicaDAO;
 import br.edu.unespar.trabalho.dao.FrequenciaDAO;
 import br.edu.unespar.trabalho.dao.MedidaSocioeducativaDAO;
@@ -17,6 +18,7 @@ import br.edu.unespar.trabalho.model.Adolescente;
 import br.edu.unespar.trabalho.model.AdolescenteDTO;
 import br.edu.unespar.trabalho.model.EducacaoTrabalho;
 import br.edu.unespar.trabalho.model.ComposicaoFamiliar;
+import br.edu.unespar.trabalho.model.DesligamentoInstitucional;
 import br.edu.unespar.trabalho.model.EquipeTecnica;
 import br.edu.unespar.trabalho.model.EquipeTecnicaDTO;
 import br.edu.unespar.trabalho.model.Frequencia;
@@ -28,6 +30,7 @@ import br.edu.unespar.trabalho.model.SituacaoSocial;
 import br.edu.unespar.trabalho.model.StatusPresenca;
 import br.edu.unespar.trabalho.model.TipoMedida;
 import br.edu.unespar.trabalho.util.DatasFormulario;
+import br.edu.unespar.trabalho.util.ConsultaInterface;
 import br.edu.unespar.trabalho.util.Formatadores;
 import br.edu.unespar.trabalho.util.MascarasFormulario;
 import br.edu.unespar.trabalho.util.ValidacaoFormulario;
@@ -172,6 +175,12 @@ public class DetalhesAdolescenteController {
     private final ComposicaoFamiliarDAO composicaoDAO = new ComposicaoFamiliarDAO();
     private final SituacaoSocialDAO situacaoSocialDAO = new SituacaoSocialDAO();
     private final SaudeDAO saudeDAO = new SaudeDAO();
+    private final DesligamentoInstitucionalDAO desligamentoDAO = new DesligamentoInstitucionalDAO();
+    @FXML private VBox boxRetencao;
+    @FXML private Label lblRetencao, lblMedidaVigenteRetencao;
+    @FXML private Button btnDesligar, btnCorrigirDesligamento, btnRegistrarRetorno, btnHistoricoDesligamento;
+    private DesligamentoInstitucionalDAO.Situacao situacaoRetencao;
+    private long geracaoRetencao;
 
     /** Limite de 1.000 caracteres por campo textual do PIA, conforme o DDL ajustado. */
 
@@ -267,6 +276,7 @@ public class DetalhesAdolescenteController {
         prepararPerfil(jovem);
         try { exibirDadosPessoais(consultarDadosPessoais(cpfAtual)); }
         catch (RuntimeException e) { erroBanco(e); }
+        carregarRetencao();
     }
 
     private void prepararPerfil(AdolescenteDTO jovem) {
@@ -298,6 +308,7 @@ public class DetalhesAdolescenteController {
     }
 
     private void carregarDadosEmSegundoPlano() {
+        carregarRetencao();
         long cpf = cpfAtual;
         paneDados.setDisable(true);
         var abas = List.of(btnAbaMedida,btnAbaFrequencia,btnAbaPia,btnAbaFamilia);
@@ -1051,6 +1062,141 @@ public class DetalhesAdolescenteController {
     }
 
     @FXML public void editarSituacaoSocial() { editarCadastro(); }
+
+    private void carregarRetencao() {
+        long geracao = ++geracaoRetencao;
+        situacaoRetencao = null;
+        boolean consultar = pode(RETENCAO_CONSULTAR);
+        boolean historico = pode(RETENCAO_HISTORICO_CONSULTAR);
+        alternar(boxRetencao, consultar || historico);
+        atualizarAcoesRetencao();
+        lblRetencao.setText(consultar ? "Consultando desligamento…" : "");
+        alternar(lblRetencao, consultar);
+        if (!consultar) return;
+        long cpf = cpfAtual;
+        ConsultaInterface.iniciar(boxRetencao, () -> desligamentoDAO.consultar(cpf), situacao -> {
+            if (geracao != geracaoRetencao) return;
+            situacaoRetencao = situacao;
+            var periodo = situacao.ultimo();
+            if (periodo == null || !periodo.vigente()) {
+                lblRetencao.setText(periodo == null ? "Sem desligamento comprovado registrado."
+                        : "Último retorno em " + periodo.dataRetorno().format(FORMATO_DATA) + ".");
+            } else {
+                String prazo = periodo.requerRevisao(DesligamentoInstitucional.hoje())
+                        ? "Revisão de retenção desde " : "Prazo de revisão em ";
+                lblRetencao.setText("Desligamento vigente desde " + periodo.dataDesligamento().format(FORMATO_DATA)
+                        + " · " + prazo + periodo.dataRevisao().format(FORMATO_DATA) + ".");
+            }
+            atualizarAcoesRetencao();
+        }, falha -> {
+            if (geracao == geracaoRetencao) lblRetencao.setText("Não foi possível consultar o desligamento.");
+        });
+    }
+
+    private void atualizarAcoesRetencao() {
+        boolean carregou = situacaoRetencao != null;
+        boolean vigente = carregou && situacaoRetencao.ultimo() != null && situacaoRetencao.ultimo().vigente();
+        alternar(btnDesligar, carregou && !vigente && pode(RETENCAO_DESLIGAR));
+        alternar(btnCorrigirDesligamento, vigente && pode(RETENCAO_CORRIGIR_DATA));
+        alternar(btnRegistrarRetorno, vigente && pode(RETENCAO_REGISTRAR_RETORNO));
+        alternar(btnHistoricoDesligamento, pode(RETENCAO_HISTORICO_CONSULTAR));
+        alternar(lblMedidaVigenteRetencao, carregou && situacaoRetencao.medidaVigente());
+    }
+
+    @FXML private void registrarDesligamento() {
+        exigir(RETENCAO_DESLIGAR);
+        if (situacaoRetencao == null) return;
+        var esperado = situacaoRetencao.ultimo();
+        long cpf = cpfAtual;
+        String aviso = "Informe a data comprovada. O cadastro passará para Inativo.";
+        if (situacaoRetencao.medidaVigente())
+            aviso += " Há medida vigente. A medida permanece como está e deve ser conferida separadamente.";
+        editarDataRetencao("Registrar desligamento", "Data efetiva de desligamento", null, aviso,
+                data -> desligamentoDAO.registrar(cpf, data, esperado));
+    }
+
+    @FXML private void corrigirDesligamento() {
+        exigir(RETENCAO_CORRIGIR_DATA);
+        if (situacaoRetencao != null && situacaoRetencao.ultimo() != null)
+            corrigirDesligamento(situacaoRetencao.ultimo());
+    }
+
+    private void corrigirDesligamento(DesligamentoInstitucional esperado) {
+        long cpf = cpfAtual;
+        editarDataRetencao("Corrigir data de desligamento", "Data efetiva de desligamento",
+                esperado.dataDesligamento(), "Informe a data comprovada do período selecionado.",
+                data -> desligamentoDAO.corrigirData(cpf, data, esperado));
+    }
+
+    @FXML private void registrarRetornoInstitucional() {
+        exigir(RETENCAO_REGISTRAR_RETORNO);
+        if (situacaoRetencao == null || situacaoRetencao.ultimo() == null) return;
+        var esperado = situacaoRetencao.ultimo();
+        long cpf = cpfAtual;
+        editarDataRetencao("Registrar retorno", "Data efetiva de retorno", null,
+                "O período será encerrado e o cadastro voltará a Ativo.",
+                data -> desligamentoDAO.registrarRetorno(cpf, data, esperado));
+    }
+
+    @FXML private void verHistoricoDesligamento() {
+        exigir(RETENCAO_HISTORICO_CONSULTAR);
+        List<DesligamentoInstitucional> periodos;
+        try { periodos = desligamentoDAO.listarHistorico(cpfAtual); }
+        catch (IllegalStateException e) {
+            mostrarAlerta(Alert.AlertType.ERROR, "Histórico indisponível", e.getMessage());
+            return;
+        }
+        Dialog<ButtonType> dialogo = criarDialogo("Histórico de desligamentos");
+        var lista = new ListView<>(FXCollections.observableArrayList(periodos));
+        lista.setPrefSize(480, 240);
+        lista.setPlaceholder(new Label("Nenhum período registrado."));
+        lista.setCellFactory(view -> new ListCell<DesligamentoInstitucional>() {
+            @Override protected void updateItem(DesligamentoInstitucional periodo, boolean vazio) {
+                super.updateItem(periodo, vazio);
+                setText(vazio || periodo == null ? null : "Desligamento em "
+                        + periodo.dataDesligamento().format(FORMATO_DATA) + (periodo.vigente()
+                        ? " · Vigente" : " · Retorno em " + periodo.dataRetorno().format(FORMATO_DATA)));
+            }
+        });
+        dialogo.getDialogPane().setContent(lista);
+        ButtonType corrigir = new ButtonType("Corrigir data", ButtonBar.ButtonData.OTHER);
+        dialogo.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        if (!periodos.isEmpty() && pode(RETENCAO_CORRIGIR_DATA)) {
+            dialogo.getDialogPane().getButtonTypes().add(0, corrigir);
+            dialogo.getDialogPane().lookupButton(corrigir).disableProperty()
+                    .bind(lista.getSelectionModel().selectedItemProperty().isNull());
+        }
+        if (dialogo.showAndWait().orElse(ButtonType.CLOSE) == corrigir)
+            corrigirDesligamento(lista.getSelectionModel().getSelectedItem());
+    }
+
+    private void editarDataRetencao(String titulo, String rotulo, LocalDate inicial, String aviso,
+                                    java.util.function.Consumer<LocalDate> salvar) {
+        var dialogo = criarDialogo(titulo);
+        var data = new DatePicker(inicial);
+        DatasFormulario.configurarDigitacao(data);
+        var grade = formulario();
+        var instrucao = new Label(aviso);
+        instrucao.setWrapText(true);
+        linhaFormulario(grade, 0, rotulo, data);
+        linhaFormulario(grade, 1, "", instrucao);
+        if (!exibirFormulario(dialogo, grade, rotuloErro(), () -> {
+            try {
+                data.commitValue();
+                salvar.accept(data.getValue());
+                return null;
+            } catch (java.time.DateTimeException e) { return DatasFormulario.DATA_INVALIDA; }
+            catch (SecurityException e) { return "A sessão ou a permissão não permite salvar esta alteração."; }
+            catch (IllegalArgumentException | IllegalStateException e) { return e.getMessage(); }
+        })) {
+            carregarRetencao();
+            return;
+        }
+        try { carregarDados(adolescenteDAO.buscarResumoDTO(cpfAtual)); }
+        catch (RuntimeException e) {
+            mostrarAlerta(Alert.AlertType.WARNING, "Alteração registrada", "Reabra o perfil para atualizar a situação.");
+        }
+    }
 
     private Dialog<ButtonType> criarDialogo(String titulo) {
         Dialog<ButtonType> dialogo = new Dialog<>();

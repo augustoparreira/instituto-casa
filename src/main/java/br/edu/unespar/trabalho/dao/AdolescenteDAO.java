@@ -362,6 +362,7 @@ public class AdolescenteDAO {
         social.validarCadastro();
         saude.validar(); estudo.validar();
         try(Connection c=ConnectionFactory.getConnection()) {
+            if (edicao && alterarSituacao) c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
                 if(edicao) {
@@ -371,8 +372,11 @@ public class AdolescenteDAO {
                     if(executarCadastro(c,"UPDATE Adolescente SET naturalidade=?,genero=?,cor_raca=?,observacoes=?,imm=?,vale_transporte=?,pia_enviado=?,medida_protetiva=? WHERE cpf_adolescente=?",
                             a.getNaturalidade(),a.getGenero(),a.getCorRaca(),a.getObservacoes(),a.isImm(),a.isValeTransporte(),a.isPiaEnviado(),a.isMedidaProtetiva(),a.getCpf())!=1)
                         throw new IllegalArgumentException("O cadastro do adolescente não existe mais. Recarregue a lista antes de editar.");
-                    if (alterarSituacao)
+                    if (alterarSituacao) {
+                        if (a.getStatus()!=StatusAdolescente.INATIVO)
+                            DesligamentoInstitucionalDAO.exigirSemDesligamentoVigente(c,a.getCpf());
                         executarCadastro(c,"UPDATE Adolescente SET status=? WHERE cpf_adolescente=?",a.getStatus().getCodigo(),a.getCpf());
+                    }
                     executarCadastro(c,"UPDATE PIA SET documento_enviado=? WHERE cpf_adolescente=?",a.isPiaEnviado(),a.getCpf());
                 } else {
                     executarCadastro(c,"INSERT INTO Pessoa(cpf,nome_completo,data_nascimento,contato,email) VALUES(?,?,?,?,?)",

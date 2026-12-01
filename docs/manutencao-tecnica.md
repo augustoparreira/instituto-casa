@@ -20,10 +20,44 @@ Use um servidor e banco explicitamente identificados. Antes de qualquer
 migração, confirme o destino, interrompa as sessões do aplicativo e produza
 um backup recuperável. Para uma base nova, aplique o esquema base e, em ordem,
 `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
-`sql/relatorios_acompanhamento.sql` e `sql/usuarios_seguranca.sql`. O esquema
+`sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql` e
+`sql/desligamento_institucional.sql`. O esquema
 base utilizado nos ensaios está em `src/test/resources/schema_original.sql`;
 um técnico deve conferir se corresponde à instalação institucional antes de
 usá-lo fora de testes. Use `psql -v ON_ERROR_STOP=1` nas migrações.
+
+### Atualizar para a versão com retenção
+
+- Em uma base já atualizada até `usuarios_seguranca.sql`, aplique somente
+  `desligamento_institucional.sql` com o aplicativo fechado, em transação
+  (`psql -X -v ON_ERROR_STOP=1 --single-transaction -f sql/desligamento_institucional.sql`,
+  informando explicitamente host, porta, banco e usuário autorizados).
+  Confira a tabela, a sequência de identidade e as restrições. A migração
+  começa sem períodos e mantém os cadastros existentes. Publique a nova
+  aplicação junto com a migração e retire de uso a versão anterior, que
+  desconhece a proteção contra reativação de desligados.
+- O Administrador é o único perfil com as cinco operações de retenção.
+  A conta JDBC da aplicação precisa de leitura, inserção e atualização na
+  nova tabela e de acesso à sequência de identidade conforme a instalação.
+  As referências às contas estão de acordo com a desativação de usuários
+  existente. Datas efetivas usam o fuso de Apucarana e cinco anos de
+  calendário. Em 29 de fevereiro, o aniversário cai no último dia de
+  fevereiro do ano de destino. Períodos são contados até o retorno, com
+  transição no mesmo dia possível se a sequência estiver comprovada.
+- O backup técnico de banco inteiro inclui a tabela. Caso a conta de
+  backup seja de leitura, confira a leitura da tabela e de sua sequência.
+  Restaure primeiro em uma base vazia, isolada e descartável e confira
+  períodos, versões, sequência e restrições. Um backup anterior à migração
+  precisa recebê-la antes de abrir a aplicação atualizada. A rotina de
+  restauração de teste omite proprietários e privilégios, que devem ser
+  revisados pelo técnico no destino apropriado. O backup manual cifrado
+  ainda precisa de teste após a aprovação e integração daquela branch.
+- Para ensaio dirigido, crie uma base nova e vazia `casa_retencao_teste` em
+  PostgreSQL isolado, somente em loopback. Configure as variáveis de conexão
+  para essa base e execute `./scripts/verificar.ps1 -Retencao -Interface`.
+  O ensaio cria dados fictícios e deixa a base preenchida para verificar o
+  backup técnico. Use a carga de demonstração protegida para um roteiro
+  interativo e registre datas fictícias pela interface somente nessa base.
 
 `ADMINISTRACAO.md` descreve a migração de senhas legadas e a criação do
 primeiro Administrador em terminal interativo. Não inclua senha em argumentos.

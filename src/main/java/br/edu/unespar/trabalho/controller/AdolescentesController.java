@@ -3,7 +3,11 @@ package br.edu.unespar.trabalho.controller;
 import static br.edu.unespar.trabalho.service.AutorizacaoService.*;
 import static br.edu.unespar.trabalho.model.Operacao.*;
 import br.edu.unespar.trabalho.dao.AdolescenteDAO;
+import br.edu.unespar.trabalho.dao.DesligamentoInstitucionalDAO;
 import br.edu.unespar.trabalho.model.AdolescenteDTO;
+import br.edu.unespar.trabalho.model.DesligamentoInstitucional;
+import br.edu.unespar.trabalho.util.ApresentacaoAcesso;
+import br.edu.unespar.trabalho.util.ConsultaInterface;
 import br.edu.unespar.trabalho.util.NavegacaoUtil;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -11,6 +15,7 @@ import javafx.collections.transformation.FilteredList;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -22,11 +27,14 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
 
 /**
  * Controla a listagem, os filtros e a navegação para o cadastro e o perfil dos adolescentes.
  */
 public class AdolescentesController {
+    private static final DateTimeFormatter DATA_RETENCAO = DateTimeFormatter.ofPattern("dd/MM/uuuu");
 
     @FXML private TextField txtPesquisa;
     @FXML private Label lblTotalRegistros;
@@ -40,18 +48,21 @@ public class AdolescentesController {
     @FXML private Button btnStatusAtivo;
     @FXML private Button btnStatusSuspenso;
     @FXML private Button btnStatusEncerrado;
+    @FXML private CheckBox chkRevisaoRetencao;
 
     private ObservableList<AdolescenteDTO> listaOriginal;
     private FilteredList<AdolescenteDTO> listaFiltrada;
 
     private String filtroTipoAtual = "Todos";
     private String filtroStatusAtual = "Todos";
+    private Map<Long, DesligamentoInstitucional> revisaoRetencao = Map.of();
 
     @FXML private Button btnNovoAdolescente;
 
     @FXML
     public void initialize() {
         exigir(ADOLESCENTE_CONSULTAR);
+        ApresentacaoAcesso.aplicar(chkRevisaoRetencao, RETENCAO_CONSULTAR);
         br.edu.unespar.trabalho.util.ApresentacaoAcesso.aplicar(btnNovoAdolescente, ADOLESCENTE_CADASTRAR);
         listaOriginal = FXCollections.observableArrayList();
 
@@ -78,6 +89,16 @@ public class AdolescentesController {
                     Label lblCpf = new Label(item.getCpf() + " • " + item.getBairro());
                     lblCpf.setStyle("-fx-text-fill: #777777; -fx-font-size: 11px;");
                     info.getChildren().addAll(lblNome, lblCpf);
+                    if (chkRevisaoRetencao.isSelected()) {
+                        var periodo = periodoParaRevisao(item);
+                        if (periodo != null) {
+                            Label retencao = new Label("Revisão de retenção · desligamento em "
+                                    + periodo.dataDesligamento().format(DATA_RETENCAO));
+                            retencao.getStyleClass().add("page-subtitle");
+                            retencao.setWrapText(true);
+                            info.getChildren().add(retencao);
+                        }
+                    }
 
                     Region spacer = new Region();
                     HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -111,7 +132,7 @@ public class AdolescentesController {
         listAdolescentes.sceneProperty().addListener((obs, anterior, cena) -> {
             if (cena==null) return;
             if (listaOriginal.isEmpty()) lblTotalRegistros.setText("Carregando adolescentes…");
-            br.edu.unespar.trabalho.util.ConsultaInterface.iniciar(listAdolescentes,
+            ConsultaInterface.iniciar(listAdolescentes,
                     () -> new AdolescenteDAO().listarResumoDTO(),jovens -> {
                 apresentarLista(jovens);
             }, falha -> {
@@ -143,10 +164,50 @@ public class AdolescentesController {
             boolean combinaTipo = filtroTipoAtual.equals("Todos") || jovem.getMedida().contains(filtroTipoAtual);
             boolean combinaStatus = filtroStatusAtual.equals("Todos") || jovem.getStatus().equalsIgnoreCase(filtroStatusAtual);
 
-            return combinaTexto && combinaTipo && combinaStatus;
+            return combinaTexto && combinaTipo && combinaStatus
+                    && (!chkRevisaoRetencao.isSelected() || periodoParaRevisao(jovem) != null);
         });
 
         atualizarContador();
+    }
+
+    private DesligamentoInstitucional periodoParaRevisao(AdolescenteDTO jovem) {
+        return revisaoRetencao.get(Long.parseLong(jovem.getCpf().replaceAll("\\D", "")));
+    }
+
+    @FXML private void filtrarRetencao() {
+        revisaoRetencao = Map.of();
+        if (!chkRevisaoRetencao.isSelected()) {
+            habilitarSituacoes(true);
+            filtrarAdolescentes();
+            listAdolescentes.refresh();
+            return;
+        }
+        exigir(RETENCAO_CONSULTAR);
+        habilitarSituacoes(false);
+        filtroStatusAtual = "Todos";
+        atualizarEstiloBotoesStatus(btnStatusTodos);
+        filtrarAdolescentes();
+        chkRevisaoRetencao.setDisable(true);
+        lblTotalRegistros.setText("Consultando revisão de retenção…");
+        ConsultaInterface.iniciar(chkRevisaoRetencao, new DesligamentoInstitucionalDAO()::listarParaRevisao, periodos -> {
+            revisaoRetencao = periodos;
+            chkRevisaoRetencao.setDisable(false);
+            filtrarAdolescentes();
+            listAdolescentes.refresh();
+        }, falha -> {
+            chkRevisaoRetencao.setSelected(false);
+            chkRevisaoRetencao.setDisable(false);
+            habilitarSituacoes(true);
+            filtrarAdolescentes();
+            lblTotalRegistros.setText("Não foi possível consultar a revisão de retenção.");
+        });
+    }
+
+    private void habilitarSituacoes(boolean habilitado) {
+        btnStatusAtivo.setDisable(!habilitado);
+        btnStatusSuspenso.setDisable(!habilitado);
+        btnStatusEncerrado.setDisable(!habilitado);
     }
 
     private void atualizarContador() {

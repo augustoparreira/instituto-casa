@@ -94,6 +94,7 @@ public class VerificacaoCadastroFrequencia {
                     ddl.execute(Files.readString(Path.of("sql/agenda.sql")));
                     ddl.execute(Files.readString(Path.of("sql/relatorios_acompanhamento.sql")));
                     ddl.execute(Files.readString(Path.of("sql/relatorios_acompanhamento.sql")));
+                    ddl.execute(Files.readString(Path.of("sql/desligamento_institucional.sql")));
                     ddl.execute("INSERT INTO Pessoa(cpf,nome_completo,data_nascimento) VALUES(77777777770,'Técnico de agenda','1980-01-01')");
                     ddl.execute("INSERT INTO EquipeTecnica(cpf_equipe,login,senha,cargo_funcao,nivel_acesso) VALUES(77777777770,'agenda_teste','senha fictícia','Técnico','EQUIPE_TECNICA')");
                 }
@@ -763,7 +764,7 @@ public class VerificacaoCadastroFrequencia {
                         verifica(corrigir.isDisabled(),"correção exige selecionar uma frequência");
                         lista.getSelectionModel().selectFirst();
                         root.applyCss(); root.layout();
-                        verifica(!corrigir.isDisabled() && root.lookupAll(".button").stream()
+                        verifica(!corrigir.isDisabled() && conteudoFrequencia.lookupAll(".button").stream()
                                 .filter(n -> n instanceof Button b && b.getText().startsWith("Corrigir")).count()==1,
                                 "aba de frequência tem um único botão Corrigir selecionado");
                     }

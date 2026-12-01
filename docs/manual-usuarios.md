@@ -59,6 +59,34 @@ restritas cabem ao Administrador. As regras de encerramento ainda dependem de
 decisão institucional. Não trate uma previsão de prazo como encerramento
 automático.
 
+### Desligamento institucional e revisão de retenção
+
+No perfil do adolescente, em **Dados Pessoais**, o Administrador pode:
+
+1. Selecionar **Registrar desligamento** e informar a data comprovada.
+   Nesta versão, o cadastro passa para Inativo. Uma medida vigente continua
+   registrada e deve ser conferida com a equipe responsável.
+2. Usar **Corrigir data** para ajustar a data de início do período vigente.
+   Para corrigir um período anterior, abra **Ver histórico**, selecione a
+   linha e clique em **Corrigir data**. Confira a nova data antes de salvar.
+3. Ao confirmar o reingresso, usar **Registrar retorno** e informar a data
+   efetiva. O período fica no histórico e o cadastro volta a Ativo.
+
+Em **Adolescentes**, selecione **Desligados há cinco anos ou mais**.
+O filtro combina com busca e tipo de medida. Enquanto estiver ligado, as
+situações incompatíveis ficam desabilitadas. A lista mostra somente
+desligamentos vigentes com data comprovada e prazo completo. Ao desligar
+o filtro, os controles de situação voltam a ficar disponíveis.
+
+**Revisão de retenção** indica que o caso requer análise. Os dados ficam
+preservados. Cadastros antigos inativos, sem data documentada, ficam fora
+do filtro. Um novo desligamento após retorno inicia uma nova contagem.
+
+Antes de usar dados reais, a ONG deve confirmar as evidências aceitas,
+a inativação no desligamento, a situação no retorno, a regra de contagem
+após reingresso e a conservação do histórico. Registre datas somente com
+evidência verificável e mantenha os documentos nos canais institucionais.
+
 ## Frequência e Agenda
 
 Abra a frequência pelo adolescente. Confira atividade, data e status antes de

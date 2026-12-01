@@ -9,7 +9,8 @@ operacional, um banco com dados reais ou a base pessoal de outro desenvolvedor.
    administrativa local. Não reutilize uma base existente.
 2. Aplique `src/test/resources/schema_original.sql` e, nesta ordem,
    `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
-   `sql/relatorios_acompanhamento.sql` e `sql/usuarios_seguranca.sql`.
+   `sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql` e
+   `sql/desligamento_institucional.sql` nesta versão.
 3. Crie o marcador **somente nessa base**:
 
    ```sql

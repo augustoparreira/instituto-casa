@@ -1,4 +1,4 @@
-param([switch]$Integracao, [switch]$Interface)
+param([switch]$Integracao, [switch]$Interface, [switch]$Retencao)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $repoMaven = Join-Path $env:USERPROFILE '.m2/repository'
@@ -24,5 +24,6 @@ if ($LASTEXITCODE -ne 0) { throw 'A compilação dos testes falhou.' }
 $opcoes = @()
 if ($Integracao -or $Interface) { $opcoes += '--integracao' }
 if ($Interface) { $opcoes += '--interface' }
-& java -ea -classpath "target/test-classes;target/classes;src/main/resources;$classpath" br.edu.unespar.trabalho.VerificacaoCadastroFrequencia @opcoes
+$classe = if ($Retencao) { 'VerificacaoRetencao' } else { 'VerificacaoCadastroFrequencia' }
+& java -ea -classpath "target/test-classes;target/classes;src/main/resources;$classpath" "br.edu.unespar.trabalho.$classe" @opcoes
 if ($LASTEXITCODE -ne 0) { throw 'A verificação falhou.' }

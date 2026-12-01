@@ -35,6 +35,136 @@ function Assert-LimpezaManual {
     Assert-Manual (@(Get-ChildItem -LiteralPath $area -Directory -Filter 'exec-*' -Force).Count -eq 0) 'sem áreas temporárias'
 }
 
+function Add-ManualFalhaEnsaio([string]$Arquivo, [string]$Ponto, [string]$Trecho) {
+    $texto = Get-Content -LiteralPath $Arquivo -Raw
+    Assert-Manual ($texto.Contains($Ponto)) 'ponto de instrumentação da cópia de ensaio'
+    Set-Content -LiteralPath $Arquivo -Value $texto.Replace($Ponto, ($Ponto + [Environment]::NewLine + $Trecho))
+}
+
+function Test-ManualFalhasOperacionais([string]$Prova, [string]$CifraValida) {
+    $codigo = Join-Path $raiz 'scripts-instrumentados'
+    Copy-Item -LiteralPath $PSScriptRoot -Destination $codigo -Recurse
+    # Injeta falhas reais de acesso a arquivos somente na cópia descartável.
+    Add-ManualFalhaEnsaio (Join-Path $codigo 'backup-comum/Execucao.ps1') (
+        '    [IO.File]::AppendAllText($Contexto.Log, $linha + [Environment]::NewLine)') @'
+    if ($Estado -eq 'inicio' -and $env:CASA_ENSAIO_FALHA -eq 'log') {
+        $script:ArquivoEnsaioTravado = [IO.File]::Open($Contexto.Log, 'Open', 'ReadWrite', 'None')
+    }
+'@
+    Add-ManualFalhaEnsaio (Join-Path $codigo 'restaurar-backup-manual.ps1') (
+        '        Unprotect-CasaDump $ageExe $Identidade $ArquivoCifrado $dump') @'
+        if ($env:CASA_ENSAIO_FALHA -eq 'limpeza') {
+            $script:ArquivoEnsaioTravado = [IO.File]::Open($dump, 'Open', 'Read', 'Read')
+        }
+'@
+    Add-ManualFalhaEnsaio (Join-Path $codigo 'restaurar-postgresql-teste.ps1') (
+        '    & $restore --exit-on-error --single-transaction --no-owner --no-privileges @conexao $arquivoCompleto') @'
+    if ($env:CASA_ENSAIO_FALHA -eq 'confirmacao' -and $LASTEXITCODE -eq 0) { $LASTEXITCODE = 1 }
+'@
+    Add-ManualFalhaEnsaio (Join-Path $codigo 'backup-manual.ps1') (
+        '    [IO.File]::WriteAllText($tmp, $json)') @'
+    if ($env:CASA_ENSAIO_FALHA -eq 'recibo') {
+        $null = [IO.Directory]::CreateDirectory((Join-Path $Area "recibo-$Nome.json"))
+    }
+'@
+    $pwshExe = (Get-Command pwsh -CommandType Application).Source
+    $iniciador = Join-Path $codigo 'Iniciar Backup CASA.cmd'
+    $restaurar = Join-Path $codigo 'restaurar-backup-manual.ps1'
+    $bancoLog = 'casa_restore_log'
+    $bancoLimpeza = 'casa_restore_limpeza'
+    $bancoSemGravacao = 'casa_restore_sem_gravacao'
+    $bancoSemConfirmacao = 'casa_restore_sem_confirmacao'
+    foreach ($banco in @($bancoLog, $bancoLimpeza, $bancoSemGravacao, $bancoSemConfirmacao)) {
+        & createdb -w -h 127.0.0.1 -p $Porta -U casa_manual_teste $banco
+        Assert-Manual ($LASTEXITCODE -eq 0) 'base de falha descartável'
+    }
+    Add-Content -LiteralPath $pgpassLeitura -Value ('127.0.0.1:{0}:{1}:casa_backup_leitura:{2}' -f
+        $Porta, $bancoSemGravacao, $senhaLeitura) -Encoding ascii
+    function Invoke-RestauracaoEnsaio([string]$Banco, [string]$Usuario, [int]$Esperado) {
+        $argumentos = @('-HostBanco','127.0.0.1','-Porta',$Porta,'-Banco',$Banco,'-Usuario',$Usuario,
+            '-AreaPrivada',$area,'-ArquivoCifrado',$CifraValida,'-Identidade',$chave,'-ConfirmarBancoDescartavel','-Age',$ageExe)
+        $saida = & $pwshExe -NoProfile -File $restaurar @argumentos 2>&1
+        $texto = $saida -join [Environment]::NewLine
+        Assert-Manual ($LASTEXITCODE -eq $Esperado) "código de restauração $($Esperado): $texto"
+        return $texto
+    }
+    function Invoke-BackupEnsaio([int]$Esperado, [string[]]$Argumentos) {
+        $saida = & $iniciador -Configuracao $config @Argumentos 2>&1
+        $texto = $saida -join [Environment]::NewLine
+        Assert-Manual ($LASTEXITCODE -eq $Esperado) "código de backup $($Esperado): $texto"
+        return $texto
+    }
+    $hashOrigem = (Invoke-SqlManual $origem $Prova) -join ';'
+    $falhaAnterior = $env:CASA_ENSAIO_FALHA
+    try {
+        $env:CASA_ENSAIO_FALHA = 'log'
+        $texto = Invoke-RestauracaoEnsaio $bancoLog 'casa_manual_teste' 2
+        Assert-Manual ($texto.Contains('Restauração concluída') -and $texto.Contains('resultado no log') -and
+            $texto.Contains('Não repita') -and ((Invoke-SqlManual $bancoLog $Prova) -join ';') -ceq $hashOrigem) 'log bloqueado não oculta restauração concluída'
+        $env:CASA_ENSAIO_FALHA = 'limpeza'
+        $texto = Invoke-RestauracaoEnsaio $bancoLimpeza 'casa_manual_teste' 2
+        Assert-Manual ($texto.Contains('Restauração concluída') -and $texto.Contains('limpeza da área privada falhou') -and
+            ((Invoke-SqlManual $bancoLimpeza $Prova) -join ';') -ceq $hashOrigem) 'limpeza bloqueada preserva confirmação e dados'
+        Assert-Manual (@(Get-ChildItem -LiteralPath $area -Recurse -File -Filter recuperacao.backup).Count -eq 1) 'resíduo ficou na área privada'
+        $env:CASA_ENSAIO_FALHA = $null
+        $texto = Invoke-RestauracaoEnsaio $bancoLimpeza 'casa_manual_teste' 1
+        Assert-Manual ($texto.Contains('verificacao-destino') -and $texto.Contains('Sem gravação') -and
+            ((Invoke-SqlManual $bancoLimpeza $Prova) -join ';') -ceq $hashOrigem) 'destino já restaurado é recusado sem alterações'
+        Assert-LimpezaManual
+        $env:PGPASSFILE = $pgpassLeitura
+        try { $texto = Invoke-RestauracaoEnsaio $bancoSemGravacao 'casa_backup_leitura' 3 }
+        finally { $env:PGPASSFILE = $pgpassAdmin }
+        Assert-Manual ($texto.Contains('RESULTADO NÃO CONFIRMADO') -and $texto.Contains('Não repita') -and
+            -not $texto.Contains('Restauração concluída') -and
+            (Invoke-SqlManual $bancoSemGravacao "SELECT to_regclass('public.registro') IS NULL;") -ceq 't') 'pg_restore sem CREATE não deixa gravação nem anuncia conclusão'
+        $env:CASA_ENSAIO_FALHA = 'confirmacao'
+        $texto = Invoke-RestauracaoEnsaio $bancoSemConfirmacao 'casa_manual_teste' 3
+        Assert-Manual ($texto.Contains('RESULTADO NÃO CONFIRMADO') -and $texto.Contains('Não repita') -and
+            -not $texto.Contains('Restauração concluída') -and
+            ((Invoke-SqlManual $bancoSemConfirmacao $Prova) -join ';') -ceq $hashOrigem) 'perda simulada da confirmação preserva dados gravados e desaconselha repetição'
+        'OK restauração com falhas de log e limpeza, resíduo removido, recusa transacional e confirmação ausente'
+
+        $cfg.Banco = $origem
+        $cfg.Age = $ageExe
+        $cfg.DestinoLocal = $local
+        Write-ConfigManual
+        $anterioresLocal = @(Get-HashesManual $local)
+        $anterioresExterno = @(Get-HashesManual $externo)
+        $env:CASA_ENSAIO_FALHA = 'log'
+        $texto = Invoke-BackupEnsaio 2 @('-Acao','LocalExterno')
+        Assert-Manual ($texto.Contains('resultado no log') -and $texto.Contains('Cópia local verificada') -and
+            $texto.Contains('Cópia externa verificada')) 'log bloqueado preserva confirmação das duas cópias'
+        $agoraLocal = @(Get-HashesManual $local)
+        $agoraExterno = @(Get-HashesManual $externo)
+        $nova = @($agoraExterno | Where-Object { $_ -notin $anterioresExterno })
+        Assert-Manual ($nova.Count -eq 1 -and $nova[0] -in $agoraLocal -and
+            @($anterioresExterno | Where-Object { $_ -notin $agoraExterno }).Count -eq 0 -and
+            @($anterioresLocal | Where-Object { $_ -notin $agoraLocal }).Count -eq 0) 'hashes iguais e cópias anteriores preservadas'
+        $nome = ($nova[0] -split '\|')[0]
+        $env:CASA_ENSAIO_FALHA = $null
+        $texto = Invoke-BackupEnsaio 0 @('-Acao','RepetirExterno','-Copia',$nome)
+        Assert-Manual ($texto.Contains($nome) -and
+            ((Get-HashesManual $externo) -join ';') -ceq ($agoraExterno -join ';')) 'recibo utilizável após falha de log, sem duplicar'
+        $env:CASA_ENSAIO_FALHA = 'recibo'
+        $texto = Invoke-BackupEnsaio 2 @('-Acao','LocalExterno')
+        Assert-Manual ($texto.Contains('Recibo local indisponível') -and $texto.Contains('Cópia local verificada') -and
+            -not $texto.Contains('Cópia externa verificada')) 'falha no recibo informa cópia local e transferência pendente'
+        $semRecibo = @(Get-HashesManual $local | Where-Object { $_ -notin $agoraLocal })
+        Assert-Manual ($semRecibo.Count -eq 1) 'cópia sem recibo permanece no cofre local'
+        $env:CASA_ENSAIO_FALHA = $null
+        $texto = Invoke-BackupEnsaio 1 @('-Acao','RepetirExterno','-Copia',(($semRecibo[0] -split '\|')[0]))
+        Assert-Manual ($texto.Contains('verificacao-local') -and
+            ((Get-HashesManual $externo) -join ';') -ceq ($agoraExterno -join ';')) 'repetição sem recibo recusada sem mudar a mídia'
+        $texto = Invoke-BackupEnsaio 0 @('-Acao','RepetirExterno')
+        Assert-Manual ($texto.Contains($nome) -and
+            ((Get-HashesManual $externo) -join ';') -ceq ($agoraExterno -join ';')) 'opção sem nome seleciona a última cópia com recibo, sem duplicar'
+        Assert-LimpezaManual
+        'OK cópias publicadas com log bloqueado, recibo válido e recusa de transferência sem recibo'
+    } finally {
+        $env:CASA_ENSAIO_FALHA = $falhaAnterior
+    }
+}
+
 if (Test-Path -LiteralPath $PastaTeste) { throw 'Informe uma pasta de ensaio nova.' }
 $raiz = Initialize-CasaAreaPrivada $PastaTeste
 $ageExe = Get-CasaExecutavelAge $Age
@@ -199,6 +329,7 @@ SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace=
         }
     }
     'OK destino local indisponível, corrupção recusada, logs mínimos e limpeza'
+    Test-ManualFalhasOperacionais $prova $copiaExterna.FullName
     'Todos os ensaios de backup manual passaram.'
 } finally {
     try {

@@ -15,7 +15,8 @@ function Get-CasaHashCifra([string]$Arquivo) {
     return (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
 }
 
-function Publish-CasaCifraLocal([string]$Cifra, [string]$Destino, [string]$Nome, [string]$Hash, [switch]$AceitarExistente) {
+function Publish-CasaCifraLocal([string]$Cifra, [string]$Destino, [string]$Nome, [string]$Hash,
+    [Collections.Generic.List[string]]$Avisos, [switch]$AceitarExistente) {
     if ($Nome -cnotmatch $script:NomeBackupCasa -or $Hash -cnotmatch '\A[A-F0-9]{64}\z') {
         throw 'Identificação de cópia inválida.'
     }
@@ -41,11 +42,14 @@ function Publish-CasaCifraLocal([string]$Cifra, [string]$Destino, [string]$Nome,
                 throw 'Cópia cifrada divergente.'
             }
             [IO.File]::Move($parcial, $final)
-            return $final
-        } finally {
-            [IO.File]::Delete($parcial)
+        } catch {
+            try { [IO.File]::Delete($parcial) }
+            catch { $Avisos.Add('Não foi possível remover um arquivo parcial cifrado. Peça ao técnico para conferir a pasta de destino.') }
+            throw
         }
+        return $final
     } finally {
-        $trava.Dispose()
+        try { $trava.Dispose() }
+        catch { $Avisos.Add('Não foi possível liberar a trava da pasta de destino. Acione o responsável técnico.') }
     }
 }

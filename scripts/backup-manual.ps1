@@ -102,6 +102,7 @@ function Invoke-CasaBackupManual($Cfg, [string]$Operacao, [string]$CopiaSolicita
                 $hash = $recibo.SHA256
                 $arquivoLocal = Join-Path $local $nome
                 if ((Get-CasaHashCifra $arquivoLocal) -cne $hash) { throw 'Cópia local divergente do recibo.' }
+                $contexto.Dados.Local = $arquivoLocal
             } else {
                 $ageExe = Get-CasaExecutavelAge $Cfg.Age
                 $contexto.Etapa = 'geracao-verificacao'
@@ -116,26 +117,28 @@ function Invoke-CasaBackupManual($Cfg, [string]$Operacao, [string]$CopiaSolicita
                 $utc = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfffffff'Z'", [Globalization.CultureInfo]::InvariantCulture)
                 $nome = "casa-manual-$utc-$($contexto.Id).backup.age"
                 $contexto.Etapa = 'copia-local'
-                $arquivoLocal = Publish-CasaCifraLocal $cifra $local $nome $hash
+                $arquivoLocal = Publish-CasaCifraLocal $cifra $local $nome $hash $contexto.Avisos
+                $contexto.Dados.Local = $arquivoLocal
                 $contexto.Etapa = 'recibo-local'
                 try { Save-CasaRecibo $contexto.Raiz $pasta $nome $hash }
                 catch {
                     $contexto.Estado = 'parcial'
-                    return @{ Local = $arquivoLocal; Parcial = 'Recibo local indisponível. A cópia externa não foi iniciada.' }
+                    $contexto.Avisos.Add('Recibo local indisponível. A cópia externa não foi iniciada. A opção 3 pode selecionar uma cópia anterior. Peça ao técnico para conferir esta cópia antes de transferi-la.')
+                    return
                 }
             }
-            $resultado = @{ Local = $arquivoLocal }
             if ($Operacao -ne 'Local') {
                 $contexto.Etapa = 'copia-externa'
                 try {
                     $externo = Get-CasaDestinoExterno $Cfg $local $contexto.Raiz
-                    $resultado.Externo = Publish-CasaCifraLocal $arquivoLocal $externo $nome $hash -AceitarExistente
+                    $contexto.Dados.Externo = Publish-CasaCifraLocal $arquivoLocal $externo $nome $hash $contexto.Avisos -AceitarExistente
                 } catch {
                     $contexto.Estado = 'parcial'
-                    $resultado.Parcial = 'Cópia externa não confirmada. Confira a mídia e repita somente a transferência.'
+                    $contexto.Avisos.Add('Cópia externa não confirmada. Confira a mídia e repita somente a transferência.')
+                    return
                 }
             }
-            return $resultado
+            $contexto.Estado = 'sucesso'
         }
     } finally {
         $env:PGCONNECT_TIMEOUT = $timeoutAnterior
@@ -161,22 +164,14 @@ try {
     $cfg = Get-CasaConfiguracaoManual $Configuracao
     $etapa = 'execucao'
     $resultado = Invoke-CasaBackupManual $cfg $Acao $Copia
-    if ($resultado.Parcial) {
-        Write-Host "SUCESSO PARCIAL - $($resultado.Parcial)"
-        $codigo = 2
-    } else {
-        Write-Host 'SUCESSO'
-    }
-    Write-Host "Cópia local verificada: $($resultado.Local)"
-    if ($resultado.Externo) { Write-Host "Cópia externa verificada: $($resultado.Externo)" }
+    $codigo = Write-CasaResultado $resultado -Falha 'Nenhuma cópia foi confirmada nesta execução. Confira a etapa indicada.'
+    if ($resultado.Dados.Local) { Write-Host "Cópia local verificada: $($resultado.Dados.Local)" }
+    if ($resultado.Dados.Externo) { Write-Host "Cópia externa verificada: $($resultado.Dados.Externo)" }
 } catch {
-    $mensagem = $_.Exception.Message
-    if ($mensagem -match '\AExecução [0-9a-f]{32} falhou na etapa ''[a-z-]+''\.\z') {
-        Write-Host "FALHA - $mensagem Nenhuma nova cópia foi confirmada."
-    } elseif ($etapa -eq 'configuracao') {
+    if ($etapa -eq 'configuracao') {
         Write-Host 'FALHA - Configuração ausente ou inválida. Procure o responsável técnico.'
     } else {
-        Write-Host 'FALHA - Não foi possível confirmar o resultado. Procure o responsável técnico.'
+        Write-Host 'FALHA - Não foi possível preparar o backup. Confira a área privada e a configuração com o responsável técnico.'
     }
     $codigo = 1
 }

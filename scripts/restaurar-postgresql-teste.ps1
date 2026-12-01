@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$Arquivo,
     [switch]$ConfirmarBancoDescartavel,
     [switch]$SemInteracao,
-    [string]$DiretorioInventario
+    [string]$DiretorioInventario,
+    [ref]$EstadoRestauracao
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ConfirmarBancoDescartavel) { throw 'Confirme explicitamente que o destino é exclusivamente de testes.' }
@@ -20,6 +21,7 @@ $dump = (Get-Command pg_dump -ErrorAction Stop).Source
 Write-Output (& $restore --version)
 & $restore --list $arquivoCompleto | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Arquivo não reconhecido pelo pg_restore.' }
+$hashOrigem = (Get-FileHash -LiteralPath $arquivoCompleto -Algorithm SHA256).Hash
 $conexao = @('-h', $HostBanco, '-p', $Porta, '-U', $Usuario, '-d', $Banco)
 if ($SemInteracao) { $conexao += '--no-password' }
 if ($DiretorioInventario) {
@@ -41,24 +43,30 @@ SELECT datname || '|' || (SELECT count(*) FROM pg_catalog.pg_largeobject_metadat
 FROM pg_catalog.pg_database d
 WHERE datname = current_database()
 '@
-    $estado = & $psql -X -At -v ON_ERROR_STOP=1 @conexao -c $consulta
-    if ($LASTEXITCODE -ne 0) { throw 'Não foi possível validar a base de destino.' }
-    if ($estado -ne "$Banco|0|0") { throw 'Base de restauração não está vazia ou não corresponde ao destino.' }
+    try {
+        $estado = & $psql -X -At -v ON_ERROR_STOP=1 @conexao -c $consulta
+        if ($LASTEXITCODE -ne 0) { throw 'Não foi possível validar a base de destino.' }
+        if ($estado -ne "$Banco|0|0") { throw 'Base de restauração não está vazia ou não corresponde ao destino.' }
 
-    & $dump @conexao --schema-only --format=custom --file=$inventario
-    if ($LASTEXITCODE -ne 0) { throw 'Não foi possível inventariar o esquema da base de destino.' }
-    $catalogo = & $restore --list $inventario
-    if ($LASTEXITCODE -ne 0 -or -not $catalogo) { throw 'Não foi possível validar o inventário do destino.' }
-    if ($catalogo | Where-Object { $_ -notmatch '^\s*(;|$)' }) {
-        throw 'A base de restauração já contém objetos ou alterações em seu esquema.'
+        & $dump @conexao --schema-only --format=custom --file=$inventario
+        if ($LASTEXITCODE -ne 0) { throw 'Não foi possível inventariar o esquema da base de destino.' }
+        $catalogo = & $restore --list $inventario
+        if ($LASTEXITCODE -ne 0 -or -not $catalogo) { throw 'Não foi possível validar o inventário do destino.' }
+        if ($catalogo | Where-Object { $_ -notmatch '^\s*(;|$)' }) {
+            throw 'A base de restauração já contém objetos ou alterações em seu esquema.'
+        }
+    } finally {
+        [IO.File]::Delete($inventario)
     }
 
+    # Sem a confirmação do cliente, a conexão pode ter caído após o COMMIT no servidor.
+    if ($null -ne $EstadoRestauracao) { $EstadoRestauracao.Value = 'indeterminado' }
     & $restore --exit-on-error --single-transaction --no-owner --no-privileges @conexao $arquivoCompleto
-    if ($LASTEXITCODE -ne 0) { throw 'Restauração falhou; a transação foi revertida.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Sem confirmação do pg_restore. Confira a base de destino antes de tentar novamente.' }
+    if ($null -ne $EstadoRestauracao) { $EstadoRestauracao.Value = 'sucesso' }
 } finally {
     if ($null -ne $hostaddrAnterior) { $env:PGHOSTADDR = $hostaddrAnterior }
     if ($null -ne $servicoAnterior) { $env:PGSERVICE = $servicoAnterior }
-    [IO.File]::Delete($inventario)
 }
 Write-Output "RESTAURADO_EM=$Banco"
-Write-Output "SHA256_ORIGEM=$((Get-FileHash -LiteralPath $arquivoCompleto -Algorithm SHA256).Hash)"
+Write-Output "SHA256_ORIGEM=$hashOrigem"

@@ -61,15 +61,18 @@ C.A.S.A.** O atalho pode ficar na área de trabalho da conta operadora.
 
 1. Abra **Fazer backup do Instituto C.A.S.A.**. Escolha **1** para gravar só
    no cofre local ou **2** para gravar no cofre e na mídia externa aprovada.
-2. Aguarde o resultado. **SUCESSO** lista os destinos verificados.
-   **SUCESSO PARCIAL** confirma a cópia local, mas informa que a externa
-   ficou pendente ou que o recibo local não pôde ser salvo. **FALHA**
-   significa que a execução não confirmou uma nova cópia. As cópias
-   anteriores são preservadas.
+2. Aguarde o resultado e confira os destinos na tela. Em **SUCESSO
+   PARCIAL**, os arquivos listados como verificados estão disponíveis.
+   Leia o aviso para saber se ficou pendente a transferência, o recibo,
+   o log ou a limpeza. **FALHA** indica que esta execução não confirmou
+   uma cópia. As cópias anteriores são preservadas.
 3. Se a externa ficar pendente, confira a mídia e escolha **3** para
    transferir a última cópia local registrada e verificada. Confira na
-   tela o nome da cópia. Esse passo não gera novo dump. Se o recibo estiver
-   indisponível ou a cópia local não passar na conferência, procure o técnico.
+   tela o nome da cópia. Esse passo não gera novo dump. Se o novo recibo
+   falhou, a opção 3 pode selecionar uma cópia anterior. Procure o técnico
+   antes de transferir a cópia sem recibo. Uma falha apenas no log final
+   mantém utilizável o recibo que já foi salvo. Se a cópia externa já
+   estiver verificada, a falha no log não exige repetir a transferência.
 4. Após a confirmação externa, use a ejeção segura do Windows. Guarde
    a mídia desconectada em local aprovado. Uma cópia no mesmo computador
    pode se perder junto com o equipamento.
@@ -87,13 +90,18 @@ para sucesso, **2** para sucesso parcial e **1** para falha.
    do arquivo com o recibo da cópia. Receber o arquivo cifrado não
    comprova que ele veio da instalação esperada.
 2. No outro Windows, instale PowerShell, `age` e os clientes PostgreSQL
-   compatíveis. Prepare a conexão e o pgpass do ambiente de recuperação.
-   Identifique explicitamente o host, a porta e o banco do ensaio.
-3. Crie previamente em uma instância isolada e exclusiva uma base nova e
-   vazia com nome `casa_restore_*`. Use uma área privada NTFS nessa
-   máquina. Execute, como técnico, o comando abaixo com os valores do
-   ensaio. O script descriptografa na área privada, verifica o catálogo
-   e usa a rotina transacional de restauração de teste.
+   compatíveis. Confirme que o host e a porta apontam para um endpoint
+   PostgreSQL isolado e dedicado à recuperação. Use credenciais exclusivas
+   desse ambiente e sem acesso à produção, com pgpass protegido. Preserve a
+   chave privada sob custódia técnica e restrinja seu uso ao ensaio de
+   recuperação e às recuperações autorizadas.
+3. Crie nesse endpoint uma base nova e vazia com nome `casa_restore_*`,
+   sem outros clientes escrevendo nela. Use uma área privada NTFS em volume
+   criptografado quando a cópia contiver dados reais. O nome da base, o
+   inventário e `ConfirmarBancoDescartavel` verificam condições locais da
+   restauração. Cabe ao técnico confirmar o isolamento do servidor e das
+   credenciais antes de executar. O script descriptografa na área privada,
+   verifica o catálogo e restaura em uma única transação.
 
 ```powershell
 $restauro = @{
@@ -108,6 +116,16 @@ $restauro = @{
 }
 ./scripts/restaurar-backup-manual.ps1 @restauro
 ```
+
+Os códigos de saída da recuperação são **0** para sucesso completo,
+**2** para restauração confirmada com pendência de log ou limpeza,
+**1** para falha antes de enviar a restauração ao PostgreSQL e **3** para
+**RESULTADO NÃO CONFIRMADO**. O código 3 cobre a ausência de confirmação
+do `pg_restore`, inclusive se a conexão cair após o `COMMIT`. Com código 2
+ou 3, preserve o destino e confira o banco. Com 2, trate apenas a pendência
+informada. Com 3, determine o estado dos dados antes de decidir se é
+necessário restaurar em outra base nova. Em ambos os casos, evite repetir
+a restauração no mesmo destino.
 
 Confira registros, vínculos, sequência, restrições e a leitura pelo
 aplicativo antes de propor qualquer troca da base usada na instituição.
@@ -126,12 +144,28 @@ inventário próprio. Consulte [backup e restauração](backup-restauracao.md).
   necessários na recuperação futura. Logs registram somente UTC, ID,
   operação, etapa e estado. A trava vale para processos que usem a mesma
   área privada ou pasta de destino.
-- Durante geração e recuperação há dados em claro na área NTFS privada.
-  Uma interrupção forçada pode deixar arquivos restritos nessa área até a
-  próxima execução. A limpeza remove arquivos conhecidos, mas não equivale
-  a apagamento seguro. **Proteja o volume temporário com criptografia de
-  disco antes de operar com dados reais.** A cifra no cofre não protege
-  dados já abertos, paginação, snapshots, chaves ou contas Windows.
+- Para usar dados reais, **o responsável técnico deve validar a
+  criptografia do volume que contém a área privada de backup e da área
+  privada de recuperação antes da primeira operação**. Localize o volume
+  efetivo de cada `AreaPrivada` e confirme que a criptografia cobre o volume
+  inteiro, que a conversão foi concluída e que a proteção está ativa. Se
+  houver BitLocker, o técnico pode verificar com `manage-bde -status X:`
+  para a letra correta. Para outra solução, use sua ferramenta de gestão.
+  Registre a máquina, o volume, o estado da proteção e a data da
+  verificação sem registrar chaves. Repita a verificação se o caminho,
+  volume, computador ou estado da proteção mudar. Sem comprovação, use
+  apenas dados fictícios. Os scripts verificam NTFS e ACL. A verificação
+  de criptografia depende da ferramenta adotada e pode exigir acesso
+  administrativo do técnico. O operador executa a rotina sem elevação.
+- Após interrupção ou aviso de limpeza, confirme que os processos da
+  operação terminaram e mantenha a área privada e sua ACL protegidas.
+  Uma pasta `exec-*` pode conter dumps em claro. Não copie esse conteúdo.
+  O técnico deve conferir o resultado no cofre ou na base de destino
+  antes de autorizar outra operação. Ao obter a trava, a próxima execução
+  remove apenas resíduos conhecidos. Se sobrarem resíduos ou houver
+  arquivo inesperado, o técnico deve conferir o conteúdo e liberar as
+  travas dentro da área privada antes de retomar. A limpeza remove os
+  arquivos pelo sistema de arquivos e não realiza apagamento seguro.
 - A instituição ainda precisa decidir a máquina e a conta de execução,
   a rotina manual, o prazo de conservação, a guarda das mídias e chaves e
   as pessoas responsáveis pelo backup e pela recuperação. O procedimento
@@ -142,8 +176,11 @@ inventário próprio. Consulte [backup e restauração](backup-restauracao.md).
 Em um Windows com as ferramentas disponíveis, escolha uma pasta nova
 fora do Git e uma porta livre. O ensaio abre um cluster próprio apenas
 em loopback, passa pelo inicializador, copia para uma pasta que simula a
-mídia, restaura em outra base e encerra o cluster. O ensaio gera somente
-identidade e credenciais fictícias e remove seus arquivos ao terminar.
+mídia, restaura em outra base e encerra o cluster. Ao terminar, remove os
+arquivos da identidade privada e da autenticação fictícia. A pasta do
+ensaio permanece com o cluster desligado, as cópias cifradas, os recibos,
+as configurações, as cópias de scripts usadas para simular falhas e os
+logs de teste.
 
 ```powershell
 ./scripts/testar-backup-manual.ps1 -PastaTeste C:/CasaEnsaio/ensaio-novo -Porta 55535
@@ -153,8 +190,10 @@ Se os executáveis não estiverem no `PATH`, indique os caminhos
 `-Age` e `-AgeKeygen`. Para apresentar o fluxo em tela, prepare o JSON
 com dados fictícios conforme a primeira seção, abra o inicializador e
 mostre os modos local, local com destino externo e repetição. Use uma
-pasta simulada até ter mídia aprovada. Valide desconexão, ejeção e
-recuperação em outro computador antes da implantação.
+pasta simulada até ter mídia aprovada. O ensaio comprova o funcionamento
+técnico em ambiente fictício. A cópia, a desconexão e a ejeção com mídia
+física, a recuperação em outro computador e a validação dos volumes
+criptografados e do endpoint dedicado da ONG continuam pendentes.
 
 O ensaio de 01/12/2026 passou no Windows com PowerShell 7.6.9, PostgreSQL
 18.6 e age 1.3.2. O menu do inicializador recebeu a opção local por
@@ -165,3 +204,11 @@ com o banco e o age configurados como indisponíveis e recusa de uma
 cópia local adulterada. A restauração a partir do destino simulado
 recuperou 40 registros e dois vínculos, com sequência e restrições iguais
 às da origem. O ensaio usou uma pasta local para simular a mídia externa.
+
+A revalidação das correções usou o mesmo ambiente com dados fictícios.
+Foram testados o bloqueio do log depois do evento inicial, o bloqueio da
+limpeza do dump descriptografado, a falha de publicação do recibo, a
+recusa de gravação pelo PostgreSQL e a perda simulada da confirmação
+depois de gravar. A conferência verificou os códigos de saída, os dados
+recuperados, as cópias anteriores e a repetição da transferência com
+recibo válido.

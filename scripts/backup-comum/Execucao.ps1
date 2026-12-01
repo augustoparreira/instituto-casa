@@ -85,13 +85,23 @@ function Invoke-CasaRotina([string]$AreaPrivada, [string]$Operacao, [scriptblock
         Log = Join-Path $raiz "evento-$id.jsonl"
         Operacao = $Operacao
         Etapa = 'trava'
-        Estado = 'sucesso'
+        Estado = 'falha'
         Raiz = $raiz
+        Dados = @{}
+        Avisos = [Collections.Generic.List[string]]::new()
     }
     $trava = $null
     $pasta = $null
-    Write-CasaEvento $contexto 'inicio'
+    $registrouInicio = $false
     try {
+        try {
+            Write-CasaEvento $contexto 'inicio'
+            $registrouInicio = $true
+        } catch {
+            $contexto.Etapa = 'log-inicial'
+            $contexto.Avisos.Add('Não foi possível abrir o log inicial. Peça ao técnico para conferir a área privada.')
+            return $contexto
+        }
         $trava = Enter-CasaTrava $raiz 'execucao.lock'
         $contexto.Etapa = 'limpeza-anterior'
         foreach ($anterior in (Get-ChildItem -LiteralPath $raiz -Force -Directory -Filter 'exec-*')) {
@@ -99,19 +109,45 @@ function Invoke-CasaRotina([string]$AreaPrivada, [string]$Operacao, [scriptblock
         }
         $contexto.Etapa = 'preparacao'
         $pasta = [IO.Directory]::CreateDirectory((Join-Path $raiz "exec-$id"))
-        try {
-            $resultado = & $Acao $contexto $pasta.FullName
-        } finally {
-            try { Remove-CasaAreaExecucao $pasta }
-            catch { $contexto.Etapa = 'limpeza'; throw }
-        }
-        if ($contexto.Estado -eq 'sucesso') { $contexto.Etapa = 'fim' }
-        Write-CasaEvento $contexto $contexto.Estado
-        return $resultado
+        & $Acao $contexto $pasta.FullName | Out-Null
     } catch {
-        Write-CasaEvento $contexto 'falha'
-        throw "Execução $id falhou na etapa '$($contexto.Etapa)'."
+        if ($contexto.Estado -eq 'sucesso' -or $contexto.Dados.Local) {
+            $contexto.Estado = 'parcial'
+            $contexto.Avisos.Add("A etapa '$($contexto.Etapa)' não foi concluída. Procure o responsável técnico.")
+        }
     } finally {
-        if ($null -ne $trava) { $trava.Dispose() }
+        if ($null -ne $pasta) {
+            try { Remove-CasaAreaExecucao $pasta }
+            catch {
+                $contexto.Avisos.Add('A limpeza da área privada falhou. Pode haver arquivos em claro. Mantenha o acesso restrito e acione o técnico antes de uma nova operação.')
+            }
+        }
+        if ($null -ne $trava) {
+            try { $trava.Dispose() }
+            catch { $contexto.Avisos.Add('Não foi possível liberar a trava da área privada. Acione o responsável técnico.') }
+        }
+        if ($contexto.Estado -eq 'sucesso') {
+            if ($contexto.Avisos.Count) { $contexto.Estado = 'parcial'; $contexto.Etapa = 'pos-operacao' }
+            else { $contexto.Etapa = 'fim' }
+        }
+        try {
+            if ($registrouInicio) { Write-CasaEvento $contexto $contexto.Estado }
+        } catch {
+            $contexto.Avisos.Add('Não foi possível registrar o resultado no log. Guarde esta mensagem e avise o responsável técnico.')
+            if ($contexto.Estado -eq 'sucesso') { $contexto.Estado = 'parcial' }
+        }
     }
+    return $contexto
+}
+
+function Write-CasaResultado($Resultado, [string]$Falha, [string]$Indeterminado) {
+    $etapa = "Execução $($Resultado.Id), etapa '$($Resultado.Etapa)'."
+    $codigo = switch ($Resultado.Estado) {
+        'sucesso' { Write-Host 'SUCESSO'; 0 }
+        'parcial' { Write-Host "SUCESSO PARCIAL - $etapa"; 2 }
+        'indeterminado' { Write-Host "RESULTADO NÃO CONFIRMADO - $etapa $Indeterminado"; 3 }
+        default { Write-Host "FALHA - $etapa $Falha"; 1 }
+    }
+    foreach ($aviso in $Resultado.Avisos) { Write-Host "AVISO - $aviso" }
+    return $codigo
 }

@@ -1,0 +1,216 @@
+#requires -Version 7.4
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$PastaTeste,
+    [Parameter(Mandatory)][ValidateRange(1024,65535)][int]$Porta,
+    [string]$Age = 'age',
+    [string]$AgeKeygen = 'age-keygen'
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+. "$PSScriptRoot/backup-comum/Execucao.ps1"
+. "$PSScriptRoot/backup-comum/Criptografia.ps1"
+
+function Assert-Manual([bool]$Condicao, [string]$Mensagem) {
+    if (-not $Condicao) { throw "Falhou: $Mensagem" }
+}
+function Invoke-SqlManual([string]$Banco, [string]$Sql) {
+    $saida = & psql -X -qAtw -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $Porta -U casa_manual_teste -d $Banco -c $Sql
+    Assert-Manual ($LASTEXITCODE -eq 0) 'SQL no banco descartável'
+    return $saida
+}
+function Invoke-IniciadorManual([int]$Codigo, [string]$Mensagem, [string[]]$Argumentos) {
+    $saida = & "$PSScriptRoot/Iniciar Backup CASA.cmd" -Configuracao $config @Argumentos 2>&1
+    $texto = $saida -join [Environment]::NewLine
+    Assert-Manual ($LASTEXITCODE -eq $Codigo -and $texto.Contains($Mensagem)) "resultado do inicializador: $texto"
+    return $texto
+}
+function Get-HashesManual([string]$Pasta) {
+    return Get-ChildItem -LiteralPath $Pasta -File -Filter '*.backup.age' | Sort-Object Name | ForEach-Object {
+        "$($_.Name)|$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+    }
+}
+function Assert-LimpezaManual {
+    Assert-Manual (@(Get-ChildItem -LiteralPath $raiz -Recurse -File -Include '*.backup','*.partial','recibo.tmp').Count -eq 0) 'sem dumps em claro ou parciais'
+    Assert-Manual (@(Get-ChildItem -LiteralPath $area -Directory -Filter 'exec-*' -Force).Count -eq 0) 'sem áreas temporárias'
+}
+
+if (Test-Path -LiteralPath $PastaTeste) { throw 'Informe uma pasta de ensaio nova.' }
+$raiz = Initialize-CasaAreaPrivada $PastaTeste
+$ageExe = Get-CasaExecutavelAge $Age
+$keygen = Get-CasaExecutavelAge $AgeKeygen
+$pg = Join-Path $raiz 'postgres'
+$area = Join-Path $raiz 'area privada'
+$local = (New-Item -ItemType Directory -Path (Join-Path $raiz 'cofre local')).FullName
+$externo = (New-Item -ItemType Directory -Path (Join-Path $raiz 'midia simulada')).FullName
+$config = Join-Path $raiz 'backup-manual.json'
+$chave = Join-Path $raiz 'ensaio.agekey'
+$senhaInicial = Join-Path $raiz 'initdb.pgpass'
+$pgpassAdmin = Join-Path $raiz 'admin.pgpass'
+$pgpassLeitura = Join-Path $raiz 'leitura.pgpass'
+$origem = 'casa_origem_manual'
+$restauro = 'casa_restore_manual'
+$pgAnterior = @{}
+$iniciado = $false
+try {
+    foreach ($variavel in Get-ChildItem Env: | Where-Object Name -like 'PG*') {
+        $pgAnterior[$variavel.Name] = $variavel.Value
+        Remove-Item -LiteralPath "Env:$($variavel.Name)"
+    }
+    $senhaAdmin = [Guid]::NewGuid().ToString('N')
+    Set-Content -LiteralPath $senhaInicial -Value $senhaAdmin -Encoding ascii
+    try {
+        & initdb -D $pg -U casa_manual_teste -A scram-sha-256 "--pwfile=$senhaInicial" --encoding=UTF8 --no-locale | Out-Null
+        Assert-Manual ($LASTEXITCODE -eq 0) 'initdb'
+    } finally { [IO.File]::Delete($senhaInicial) }
+    Set-Content -LiteralPath $pgpassAdmin -Value "127.0.0.1:${Porta}:*:casa_manual_teste:$senhaAdmin" -Encoding ascii
+    $env:PGPASSFILE = $pgpassAdmin
+    & pg_ctl -D $pg -l (Join-Path $raiz 'postgres.log') -o "-h 127.0.0.1 -p $Porta" -w -t 15 start
+    Assert-Manual ($LASTEXITCODE -eq 0) 'cluster local'
+    $iniciado = $true
+    foreach ($banco in @($origem, $restauro)) {
+        & createdb -w -h 127.0.0.1 -p $Porta -U casa_manual_teste $banco
+        Assert-Manual ($LASTEXITCODE -eq 0) 'criação das bases descartáveis'
+        Assert-Manual ((Invoke-SqlManual $banco 'SELECT current_database(),inet_server_port()') -ceq "$banco|$Porta") 'identidade do banco e da porta'
+    }
+    $null = Invoke-SqlManual $origem @'
+CREATE TABLE registro (id serial PRIMARY KEY, texto text NOT NULL);
+INSERT INTO registro (texto) SELECT 'FICTICIO-' || n FROM generate_series(1,40) n;
+CREATE TABLE vinculo (id int PRIMARY KEY REFERENCES registro(id));
+INSERT INTO vinculo VALUES (2),(40);
+SELECT setval('registro_id_seq', 75);
+'@
+    $senhaLeitura = [Guid]::NewGuid().ToString('N')
+    @"
+CREATE ROLE casa_backup_leitura LOGIN PASSWORD '$senhaLeitura';
+GRANT USAGE ON SCHEMA public TO casa_backup_leitura;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO casa_backup_leitura;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO casa_backup_leitura;
+"@ | & psql -X -qAtw -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $Porta -U casa_manual_teste -d $origem
+    Assert-Manual ($LASTEXITCODE -eq 0) 'papel PostgreSQL de leitura'
+    Set-Content -LiteralPath $pgpassLeitura -Value "127.0.0.1:${Porta}:${origem}:casa_backup_leitura:$senhaLeitura" -Encoding ascii
+    & $keygen -o $chave 2>$null
+    Assert-Manual ($LASTEXITCODE -eq 0) 'chave de ensaio'
+    $publica = & $keygen -y $chave 2>$null
+    Assert-Manual ($LASTEXITCODE -eq 0) 'chave pública de ensaio'
+    $id = [Guid]::NewGuid().ToString('N')
+    $marca = Join-Path $externo '.casa-backup-destino'
+    Set-Content -LiteralPath $marca -Value $id -Encoding ascii
+    $cfg = @{
+        HostBanco = '127.0.0.1'; Porta = $Porta; Banco = $origem; Usuario = 'casa_backup_leitura'
+        AreaPrivada = $area; DestinoLocal = $local; DestinoExterno = $externo
+        IdentificadorExterno = $id; Destinatario = $publica; Age = $ageExe; ArquivoPgpass = $pgpassLeitura
+    }
+    function Write-ConfigManual { ConvertTo-Json -InputObject $cfg | Set-Content -LiteralPath $config -Encoding utf8 }
+    Write-ConfigManual
+
+    $null = Initialize-CasaAreaPrivada $area
+    $residuo = (New-Item -ItemType Directory -Path (Join-Path $area ('exec-' + [Guid]::NewGuid().ToString('N')))).FullName
+    Set-Content -LiteralPath (Join-Path $residuo 'casa-20261201-120000-000-01234567.backup.partial') -Value 'temporário fictício'
+
+    # O caminho do duplo clique não recebe ação, então abre o menu.
+    $saidaMenu = @('1','') | & "$PSScriptRoot/Iniciar Backup CASA.cmd" -Configuracao $config 2>&1
+    $menu = $saidaMenu -join [Environment]::NewLine
+    Assert-Manual ($LASTEXITCODE -eq 0 -and $menu.Contains('1. Fazer backup local') -and
+        $menu.Contains('Cópia local verificada') -and -not $menu.Contains('Cópia externa verificada')) "menu da execução manual: $menu"
+    $primeiro = @(Get-HashesManual $local)
+    Assert-Manual ($primeiro.Count -eq 1 -and @(Get-HashesManual $externo).Count -eq 0) 'cópia somente local'
+    Assert-LimpezaManual
+    $null = Initialize-CasaAreaPrivada $area
+    'OK inicializador, menu local, ACL privada e limpeza de resíduo'
+
+    $trava = Enter-CasaTrava $area 'execucao.lock'
+    try { $null = Invoke-IniciadorManual 1 "etapa 'trava'" @('-Acao','Local') }
+    finally { $trava.Dispose() }
+    Assert-Manual (((Get-HashesManual $local) -join ';') -ceq ($primeiro -join ';')) 'execução simultânea não inicia outro backup'
+    'OK trava da execução e autenticação SCRAM por pgpass com papel de leitura'
+
+    $null = Invoke-IniciadorManual 0 'Cópia externa verificada' @('-Acao','LocalExterno')
+    $dois = @(Get-HashesManual $local)
+    $externos = @(Get-HashesManual $externo)
+    Assert-Manual ($dois.Count -eq 2 -and $externos.Count -eq 1 -and ($dois -contains $externos[0]) -and ($dois -contains $primeiro[0])) 'duas cópias iguais com preservação da anterior'
+    Assert-LimpezaManual
+    'OK backup local e externo com arquivos cifrados idênticos'
+
+    $cfg.DestinoExterno = Join-Path $raiz 'ausente'
+    Write-ConfigManual
+    $texto = Invoke-IniciadorManual 2 'SUCESSO PARCIAL' @('-Acao','LocalExterno')
+    Assert-Manual ($texto.Contains('Cópia local verificada') -and -not $texto.Contains('Cópia externa verificada')) 'mensagem de mídia ausente'
+    $tres = @(Get-HashesManual $local)
+    Assert-Manual ($tres.Count -eq 3 -and @(Get-HashesManual $externo).Count -eq 1 -and @($dois | Where-Object { $_ -notin $tres }).Count -eq 0) 'cópia local preservada em sucesso parcial'
+    Assert-LimpezaManual
+    'OK mídia ausente sinalizada como sucesso parcial'
+
+    $cfg.DestinoExterno = $externo
+    $cfg.Banco = 'banco_que_nao_existe'
+    $cfg.Age = 'age-indisponivel.exe'
+    Write-ConfigManual
+    Set-Content -LiteralPath $marca -Value ('0' * 32) -Encoding ascii
+    $null = Invoke-IniciadorManual 2 'SUCESSO PARCIAL' @('-Acao','RepetirExterno')
+    Set-Content -LiteralPath $marca -Value $id -Encoding ascii
+    $trava = Enter-CasaTrava $externo 'cofre-casa.lock'
+    try { $null = Invoke-IniciadorManual 2 'SUCESSO PARCIAL' @('-Acao','RepetirExterno') }
+    finally { $trava.Dispose() }
+    Assert-Manual (@(Get-HashesManual $externo).Count -eq 1) 'mídia errada ou travada não muda as cópias externas'
+    $null = Invoke-IniciadorManual 0 'Cópia externa verificada' @('-Acao','RepetirExterno')
+    $externos = @(Get-HashesManual $externo)
+    Assert-Manual ($externos.Count -eq 2 -and @($externos | Where-Object { $_ -notin $tres }).Count -eq 0 -and
+        ((Get-HashesManual $local) -join ';') -ceq ($tres -join ';')) 'transferência repetida sem regenerar'
+    $null = Invoke-IniciadorManual 0 'Cópia externa verificada' @('-Acao','RepetirExterno')
+    Assert-Manual (@(Get-HashesManual $externo).Count -eq 2) 'repetição não duplica o arquivo'
+    'OK marcador da mídia, trava externa e repetição sem PostgreSQL nem age'
+
+    $copiaExterna = Get-ChildItem -LiteralPath $externo -File -Filter '*.backup.age' | Sort-Object Name -Descending | Select-Object -First 1
+    $rest = @{
+        HostBanco = '127.0.0.1'; Porta = $Porta; Banco = $restauro; Usuario = 'casa_manual_teste'
+        AreaPrivada = $area; ArquivoCifrado = $copiaExterna.FullName; Identidade = $chave
+        ConfirmarBancoDescartavel = $true; Age = $ageExe
+    }
+    & "$PSScriptRoot/restaurar-backup-manual.ps1" @rest | Out-Null
+    $prova = @'
+SELECT count(*), md5(string_agg(id::text||':'||texto,',' ORDER BY id)) FROM registro;
+SELECT array_agg(id ORDER BY id) FROM vinculo;
+SELECT last_value, is_called FROM registro_id_seq;
+SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY conname;
+'@
+    Assert-Manual (((Invoke-SqlManual $origem $prova) -join ';') -ceq ((Invoke-SqlManual $restauro $prova) -join ';')) 'dados, vínculos, sequência e restrições recuperados da mídia'
+    'OK restauração da cópia externa em base separada e comparação completa'
+
+    $alterada = Join-Path $local $copiaExterna.Name
+    $bytes = [IO.File]::ReadAllBytes($alterada)
+    $bytes[-1] = $bytes[-1] -bxor 1
+    [IO.File]::WriteAllBytes($alterada, $bytes)
+    $null = Invoke-IniciadorManual 1 'verificacao-local' @('-Acao','RepetirExterno','-Copia',$copiaExterna.Name)
+    Assert-Manual (((Get-HashesManual $externo) -join ';') -ceq ($externos -join ';')) 'mídia preservada após corrupção local'
+
+    $cfg.DestinoLocal = Join-Path $raiz 'cofre-inexistente'
+    Write-ConfigManual
+    $null = Invoke-IniciadorManual 1 'destino-local' @('-Acao','LocalExterno')
+    Assert-LimpezaManual
+    $logs = Get-ChildItem -LiteralPath $area -File -Filter 'evento-*.jsonl'
+    foreach ($log in $logs) {
+        foreach ($linha in Get-Content -LiteralPath $log.FullName) {
+            $evento = ConvertFrom-Json -InputObject $linha -AsHashtable
+            Assert-Manual (($evento.Keys -join ',') -ceq 'utc,id,operacao,etapa,estado' -and
+                $evento.id -cmatch '\A[0-9a-f]{32}\z' -and
+                $evento.operacao -match '^(Local|LocalExterno|RepetirExterno|restauracao)$' -and
+                $evento.estado -match '^(inicio|sucesso|parcial|falha)$' -and
+                $evento.etapa -match '^(trava|fim|copia-externa|verificacao-local|destino-local)$') 'log sem dados ou credenciais'
+        }
+    }
+    'OK destino local indisponível, corrupção recusada, logs mínimos e limpeza'
+    'Todos os ensaios de backup manual passaram.'
+} finally {
+    try {
+        if ($iniciado) {
+            & pg_ctl -D $pg -m fast -w -t 15 stop
+            Assert-Manual ($LASTEXITCODE -eq 0) 'encerrar cluster descartável'
+        }
+    } finally {
+        [IO.File]::Delete($chave)
+        [IO.File]::Delete($pgpassAdmin)
+        [IO.File]::Delete($pgpassLeitura)
+        Remove-Item Env:PGPASSFILE -ErrorAction SilentlyContinue
+        foreach ($nome in $pgAnterior.Keys) { [Environment]::SetEnvironmentVariable($nome, $pgAnterior[$nome], 'Process') }
+    }
+}

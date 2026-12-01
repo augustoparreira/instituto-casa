@@ -25,6 +25,7 @@ import javax.imageio.ImageIO;
 public class VerificacaoCadastroFrequencia {
     private static int verificacoes;
     private static final long CPF=12345678901L;
+    private static final long RESPONSAVEL_COM_CONTA=85555555552L;
     private static final YearMonth JANEIRO=YearMonth.of(2025,1);
 
     public static void main(String[] args) throws Exception {
@@ -255,6 +256,7 @@ public class VerificacaoCadastroFrequencia {
                 testarPreservacaoRendaFamiliar();
                 testarAgenda();
                 testarPermissoesOperacionais();
+                testarEdicaoResponsavelProtegido();
                 if(interfaceFx) {
                     freq.registrar(frequencia(at.getIdAtividade(),psc.getIdMedida(),LocalDate.of(2025,1,6),StatusPresenca.PRESENTE,6));
                     testarInterface();
@@ -307,6 +309,11 @@ public class VerificacaoCadastroFrequencia {
                     "Equipe Técnica cadastra e edita contato exclusivo");
             responsaveis.inserir(contato,CPF);
             contato.setContato("43999990001"); contato.setParentesco("Avó");
+            rejeita(SecurityException.class,()->responsaveis.atualizar(contato,novo.getCpf()),
+                    "pedido misto para responsável compartilhado é recusado integralmente");
+            verifica(responsaveis.listarResponsaveis(novo.getCpf()).getFirst().getParentesco().equals("Tia"),
+                    "recusa preserva o parentesco do vínculo compartilhado");
+            contato.setContato("43999991234");
             responsaveis.atualizar(contato,novo.getCpf());
             verifica(responsaveis.listarResponsaveis(CPF).stream().filter(r->r.getCpf()==contato.getCpf()).findFirst()
                     .orElseThrow().getContato().equals("43999991234")
@@ -488,12 +495,158 @@ public class VerificacaoCadastroFrequencia {
         e.setHoraInicio(LocalTime.of(9,0)); e.setHoraFim(LocalTime.of(10,0)); return e;
     }
 
+    private static Responsavel vinculoResponsavel(long cpfResponsavel) {
+        return new ResponsavelDAO().listarResponsaveis(CPF).stream()
+                .filter(r -> r.getCpf() == cpfResponsavel).findFirst().orElseThrow();
+    }
+
+    private static void testarEdicaoResponsavelProtegido() throws Exception {
+        try (var c = ConnectionFactory.getConnection(); var s = c.createStatement()) {
+            s.execute("UPDATE Pessoa SET contato=NULL,email='' WHERE cpf=" + RESPONSAVEL_COM_CONTA);
+            s.execute("INSERT INTO Responsavel(cpf_responsavel,parentesco) VALUES (" + RESPONSAVEL_COM_CONTA + ",'Tio')");
+            s.execute("INSERT INTO Responsabiliza(cpf_adolescente,cpf_responsavel,parentesco_vinculo,principal) VALUES ("
+                    + CPF + "," + RESPONSAVEL_COM_CONTA + ",'Tio',false)");
+        }
+        var dao = new ResponsavelDAO();
+        try {
+            VerificacaoContas.entrar("agenda_teste", "senha fictícia");
+            var original = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+            verifica(!dao.podeEditarDadosPessoais(RESPONSAVEL_COM_CONTA) && original.getContato()==null
+                    && "".equals(original.getEmail()), "dados pessoais da conta estão protegidos e preservam nulo e vazio");
+            for (var alterar : List.<java.util.function.Consumer<Responsavel>>of(
+                    r -> r.setNomeCompleto("Nome fictício vedado"),
+                    r -> r.setDataNascimento(LocalDate.of(1991,1,1)),
+                    r -> r.setContato("43999990002"),
+                    r -> r.setEmail(null))) {
+                var pedido = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+                alterar.accept(pedido);
+                pedido.setParentesco("Irmã");
+                pedido.setContatoPrincipal(true);
+                rejeita(SecurityException.class, () -> dao.atualizar(pedido, CPF), "DAO recusa edição mista de responsável com conta");
+                var atual = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+                verifica(atual.getNomeCompleto().equals(original.getNomeCompleto())
+                        && atual.getDataNascimento().equals(original.getDataNascimento())
+                        && atual.getContato()==null && "".equals(atual.getEmail())
+                        && atual.getParentesco().equals("Tio") && !atual.isContatoPrincipal()
+                        && vinculoResponsavel(99999999901L).isContatoPrincipal(),
+                        "recusa preserva os dados pessoais e ambos os vínculos");
+            }
+            var vinculo = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+            vinculo.setParentesco("Irmã");
+            vinculo.setContatoPrincipal(true);
+            verifica(dao.atualizarVinculo(vinculo,CPF) && vinculoResponsavel(RESPONSAVEL_COM_CONTA).isContatoPrincipal()
+                    && !vinculoResponsavel(99999999901L).isContatoPrincipal(), "edição restrita muda o contato principal");
+            verificarEdicaoConcorrente(dao);
+
+            VerificacaoContas.entrar("educador-teste", VerificacaoContas.SENHA);
+            rejeita(SecurityException.class, () -> dao.atualizarVinculo(vinculo, CPF), "Educador não edita vínculo");
+            br.edu.unespar.trabalho.util.Sessao.limparSessao();
+            rejeita(SecurityException.class, () -> dao.atualizar(vinculo, CPF), "sem sessão não edita responsável");
+
+            VerificacaoContas.entrar("admin-teste", VerificacaoContas.SENHA);
+            var administrativo = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+            administrativo.setNomeCompleto("Nome revisado pelo Administrador");
+            administrativo.setParentesco("Tia");
+            verifica(dao.atualizar(administrativo,CPF)
+                    && vinculoResponsavel(RESPONSAVEL_COM_CONTA).getNomeCompleto().equals(administrativo.getNomeCompleto())
+                    && vinculoResponsavel(RESPONSAVEL_COM_CONTA).getParentesco().equals("Tia"),
+                    "Administrador pode gravar dados pessoais e vínculo juntos");
+            verificarRollbackResponsavel(dao);
+            verificarModoVinculoAposMudanca(dao);
+        } finally {
+            VerificacaoContas.entrar("admin-teste", VerificacaoContas.SENHA);
+        }
+    }
+
+    private static void verificarRollbackResponsavel(ResponsavelDAO dao) throws Exception {
+        try (var c = ConnectionFactory.getConnection(); var s = c.createStatement()) {
+            s.execute("ALTER TABLE Responsabiliza ADD CONSTRAINT falha_vinculo_teste CHECK (parentesco_vinculo <> 'FalhaTeste')");
+            try {
+                var pedido = vinculoResponsavel(99999999901L);
+                String nomeOriginal = pedido.getNomeCompleto();
+                String parentescoOriginal = pedido.getParentesco();
+                pedido.setNomeCompleto("Alteração fictícia a reverter");
+                pedido.setContatoPrincipal(true);
+                pedido.setParentesco("FalhaTeste");
+                rejeita(IllegalStateException.class, () -> dao.atualizar(pedido, CPF),
+                        "falha no vínculo ocorre depois das gravações de Pessoa e do contato principal");
+                var atual = vinculoResponsavel(pedido.getCpf());
+                verifica(atual.getNomeCompleto().equals(nomeOriginal) && atual.getParentesco().equals(parentescoOriginal)
+                                && !atual.isContatoPrincipal() && vinculoResponsavel(RESPONSAVEL_COM_CONTA).isContatoPrincipal(),
+                        "rollback reverte a edição pessoal e preserva ambos os vínculos");
+            } finally {
+                s.execute("ALTER TABLE Responsabiliza DROP CONSTRAINT falha_vinculo_teste");
+            }
+        }
+    }
+
+    private static void verificarModoVinculoAposMudanca(ResponsavelDAO dao) throws Exception {
+        long compartilhado = 99999999910L;
+        VerificacaoContas.entrar("agenda_teste", "senha fictícia");
+        var antigo = vinculoResponsavel(compartilhado);
+        verifica(!dao.podeEditarDadosPessoais(compartilhado), "formulário aberto em modo de vínculo");
+        VerificacaoContas.entrar("admin-teste", VerificacaoContas.SENHA);
+        dao.desvincular(CPF+10,compartilhado);
+        var atual = vinculoResponsavel(compartilhado);
+        atual.setEmail("revisado@example.invalid");
+        dao.atualizar(atual, CPF);
+        VerificacaoContas.entrar("agenda_teste", "senha fictícia");
+        verifica(dao.podeEditarDadosPessoais(compartilhado), "responsável passou a ter apenas um vínculo");
+        antigo.setParentesco("Avô");
+        rejeita(SecurityException.class, () -> dao.atualizarVinculo(antigo, CPF), "modo de vínculo rejeita dados desatualizados mesmo quando a edição pessoal passa a ser permitida");
+        verifica("revisado@example.invalid".equals(vinculoResponsavel(compartilhado).getEmail()),
+                "formulário antigo não sobrescreve a edição pessoal posterior");
+    }
+
+    private static void verificarEdicaoConcorrente(ResponsavelDAO dao) throws Exception {
+        var antigo = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+        antigo.setParentesco("Avó");
+        try (var executor = Executors.newSingleThreadExecutor();
+             var concorrente = ConnectionFactory.getConnection(); var s = concorrente.createStatement()) {
+            concorrente.setAutoCommit(false);
+            int pid;
+            try (var r = s.executeQuery("SELECT pg_backend_pid()")) {
+                r.next();
+                pid = r.getInt(1);
+            }
+            s.executeUpdate("UPDATE Pessoa SET email='concorrente@example.invalid' WHERE cpf=" + RESPONSAVEL_COM_CONTA);
+            var resultado = executor.submit(() -> {
+                try {
+                    dao.atualizarVinculo(antigo, CPF);
+                    return false;
+                } catch (br.edu.unespar.trabalho.service.AcessoNegadoException e) {
+                    return true;
+                }
+            });
+            boolean bloqueado = false;
+            try (var observador = ConnectionFactory.getConnection(); var consulta = observador.createStatement()) {
+                long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+                while (!resultado.isDone() && System.nanoTime() < limite) {
+                    try (var r = consulta.executeQuery(
+                            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE " + pid + "=ANY(pg_blocking_pids(pid)))")) {
+                        r.next();
+                        if (r.getBoolean(1)) { bloqueado = true; break; }
+                    }
+                    Thread.sleep(40);
+                }
+            } finally {
+                concorrente.commit();
+            }
+            verifica(bloqueado, "edição concorrente aguarda a trava em Pessoa");
+            verifica(resultado.get(8, TimeUnit.SECONDS), "dados pessoais alterados depois da abertura são detectados");
+        }
+        var atual = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+        verifica(atual.getEmail().equals("concorrente@example.invalid") && atual.getParentesco().equals("Irmã"),
+                "recusa após atualização concorrente deixa o vínculo intacto");
+    }
+
     private static void testarInterface() throws Exception {
         CompletableFuture<Void> fim=new CompletableFuture<>();
         Platform.startup(() -> Platform.setImplicitExit(false));
         Platform.runLater(() -> {
             try {
                 Files.createDirectories(Path.of("target/verificacao"));
+                verificarFormularioVinculoLegado();
                 verificarLoginELogout();
                 for(String nome:List.of("Dashboard","CadastroAdolescenteView","AdolescentesView","DetalhesAdolescenteView","FrequenciaView","RegistroFrequenciaView","AgendaView","RelatoriosView","EquipeTecnicaView")) {
                     FXMLLoader loader=new FXMLLoader(VerificacaoCadastroFrequencia.class.getResource("/View/"+nome+".fxml"));
@@ -799,6 +952,52 @@ public class VerificacaoCadastroFrequencia {
             } catch(Throwable t) { fim.completeExceptionally(t); }
         });
         try { fim.get(180,TimeUnit.SECONDS); } finally { Platform.exit(); }
+    }
+
+    private static void verificarFormularioVinculoLegado() throws Exception {
+        Stage janela = new Stage();
+        try {
+            try (var c = ConnectionFactory.getConnection(); var s = c.createStatement()) {
+                s.execute("UPDATE Pessoa SET email='' WHERE cpf=" + RESPONSAVEL_COM_CONTA);
+            }
+            VerificacaoContas.entrar("agenda_teste", "senha fictícia");
+            var loader = new FXMLLoader(VerificacaoCadastroFrequencia.class.getResource("/View/DetalhesAdolescenteView.fxml"));
+            janela.setScene(new Scene(loader.load(),1280,850));
+            var controller = (DetalhesAdolescenteController) loader.getController();
+            controller.carregarDados(new AdolescenteDAO().buscarResumoDTO(CPF));
+            var formulario = DetalhesAdolescenteController.class.getDeclaredMethod("formularioResponsavel", Responsavel.class);
+            formulario.setAccessible(true);
+            var falha = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            Platform.runLater(() -> {
+                var painel = Window.getWindows().stream().filter(Window::isShowing).map(Window::getScene)
+                        .map(Scene::getRoot).filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
+                        .findFirst().orElseThrow();
+                try {
+                    var campos = painel.lookupAll(".text-field").stream().filter(TextField.class::isInstance)
+                            .map(TextField.class::cast).toList();
+                    verifica(campos.stream().anyMatch(campo -> campo.isDisabled()
+                                    && "Nome revisado pelo Administrador".equals(campo.getText())),
+                            "formulário bloqueia os dados pessoais do responsável com conta");
+                    campos.stream().filter(campo -> "Ex.: Mãe, Pai, Avó (até 80 caracteres)".equals(campo.getPromptText()))
+                            .findFirst().orElseThrow().setText("Avó");
+                    Window modal = painel.getScene().getWindow();
+                    ((Button) painel.lookupButton(painel.getButtonTypes().getFirst())).fire();
+                    if (modal.isShowing()) throw new AssertionError("O formulário não aceitou salvar o vínculo.");
+                    fecharProximoDialogo(ButtonType.OK);
+                } catch (Throwable erro) {
+                    falha.set(erro);
+                    ((Button) painel.lookupButton(ButtonType.CANCEL)).fire();
+                }
+            });
+            formulario.invoke(controller, vinculoResponsavel(RESPONSAVEL_COM_CONTA));
+            if (falha.get()!=null) throw new AssertionError("Falha no diálogo do responsável.",falha.get());
+            var atual = vinculoResponsavel(RESPONSAVEL_COM_CONTA);
+            verifica("Avó".equals(atual.getParentesco()) && atual.getContato()==null && "".equals(atual.getEmail()),
+                    "formulário salva o vínculo com telefone legado nulo e e-mail legado vazio");
+        } finally {
+            janela.close();
+            VerificacaoContas.entrar("admin-teste", VerificacaoContas.SENHA);
+        }
     }
 
     private static void verificarInterfacePermissoesOperacionais() throws Exception {

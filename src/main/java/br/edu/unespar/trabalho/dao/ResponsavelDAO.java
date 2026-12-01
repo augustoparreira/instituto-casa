@@ -3,12 +3,15 @@ package br.edu.unespar.trabalho.dao;
 import static br.edu.unespar.trabalho.service.AutorizacaoService.*;
 import static br.edu.unespar.trabalho.model.Operacao.*;
 import br.edu.unespar.trabalho.model.Responsavel;
+import br.edu.unespar.trabalho.service.AcessoNegadoException;
 import br.edu.unespar.trabalho.util.ConnectionFactory;
 import br.edu.unespar.trabalho.util.ValidacaoFormulario;
 
 import java.sql.*;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Persiste responsáveis e gerencia seus vínculos e parentescos com os adolescentes por JDBC.
@@ -16,16 +19,22 @@ import java.util.List;
 public class ResponsavelDAO {
 
     public boolean inserir(Responsavel r,long cpf) {
-        return salvar(r,cpf,false); }
+        return salvar(r,cpf,false,false); }
     public boolean atualizar(Responsavel r,long cpf) {
-        return salvar(r,cpf,true); }
-    private boolean salvar(Responsavel r,long cpf,boolean edicao) {
+        return salvar(r,cpf,true,false); }
+
+    public boolean atualizarVinculo(Responsavel r,long cpf) {
+        return salvar(r,cpf,true,true);
+    }
+
+    private boolean salvar(Responsavel r,long cpf,boolean edicao,boolean apenasVinculo) {
         exigir(FAMILIA_ALTERAR);
 
         if(r.getCpf()==cpf || r.getCpf()<=0 || r.getNomeCompleto()==null || r.getNomeCompleto().isBlank() || r.getDataNascimento()==null)
             throw new IllegalArgumentException("Confira os dados do responsável.");
         ValidacaoFormulario.texto(r.getParentesco(),80,"Parentesco",true);
         try(Connection c=ConnectionFactory.getConnection()) {
+            if (edicao) c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
                 try(PreparedStatement s=c.prepareStatement("SELECT cpf_adolescente FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
@@ -40,11 +49,13 @@ public class ResponsavelDAO {
                     }
                 }
                 if (edicao) {
-                    if (pode(FAMILIA_PESSOA_COMPARTILHADA_ALTERAR) || podeEditarDadosPessoais(c,r.getCpf())) {
+                    if (!apenasVinculo && (pode(FAMILIA_PESSOA_COMPARTILHADA_ALTERAR) || podeEditarDadosPessoais(c,r.getCpf()))) {
                         try (PreparedStatement s=c.prepareStatement("UPDATE Pessoa SET nome_completo=?,data_nascimento=?,contato=?,email=? WHERE cpf=?")) {
                             preencherPessoa(s,r,ContatoPessoaDAO.validar(c,r.getCpf(),r.getContato(),true,false));
                             s.executeUpdate();
                         }
+                    } else {
+                        exigirDadosPessoaisInalterados(c,r);
                     }
                 } else if (!bloquearResponsavelReutilizavel(c,r.getCpf())) {
                     String contato = ContatoPessoaDAO.validar(c,r.getCpf(),r.getContato(),false,false);
@@ -98,6 +109,22 @@ public class ResponsavelDAO {
         try (PreparedStatement s=c.prepareStatement("SELECT count(*)=1 FROM Responsabiliza WHERE cpf_responsavel=?")) {
             s.setLong(1,cpf);
             try (ResultSet r=s.executeQuery()) { return r.next() && r.getBoolean(1); }
+        }
+    }
+
+    private void exigirDadosPessoaisInalterados(Connection c, Responsavel responsavel) throws SQLException {
+        try (PreparedStatement s = c.prepareStatement(
+                "SELECT nome_completo,data_nascimento,contato,email FROM Pessoa WHERE cpf=? FOR UPDATE")) {
+            s.setLong(1, responsavel.getCpf());
+            try (ResultSet atual = s.executeQuery()) {
+                if (!atual.next()
+                        || !Objects.equals(responsavel.getNomeCompleto(), atual.getString("nome_completo"))
+                        || !Objects.equals(responsavel.getDataNascimento(), atual.getObject("data_nascimento", LocalDate.class))
+                        || !Objects.equals(responsavel.getContato(), atual.getString("contato"))
+                        || !Objects.equals(responsavel.getEmail(), atual.getString("email"))) {
+                    throw new AcessoNegadoException();
+                }
+            }
         }
     }
 

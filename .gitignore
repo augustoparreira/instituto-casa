@@ -52,3 +52,7 @@ pgpass.conf
 *.key
 *.p12
 *.pfx
+*.age
+*.age.partial
+*.agekey
+backup-manual.json

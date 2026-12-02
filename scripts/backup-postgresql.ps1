@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][ValidateRange(1,65535)][int]$Porta,
     [Parameter(Mandatory)][string]$Banco,
     [Parameter(Mandatory)][string]$Usuario,
-    [Parameter(Mandatory)][string]$Diretorio
+    [Parameter(Mandatory)][string]$Diretorio,
+    [switch]$SemInteracao
 )
 $ErrorActionPreference = 'Stop'
 if ($Banco -cnotmatch '\A[A-Za-z_][A-Za-z0-9_-]{0,62}\z') {
@@ -25,7 +26,9 @@ try {
     # libpq pode obter outro endereço de PGHOSTADDR ou de um serviço herdado.
     if (Test-Path Env:PGHOSTADDR) { Remove-Item -LiteralPath Env:PGHOSTADDR }
     if (Test-Path Env:PGSERVICE) { Remove-Item -LiteralPath Env:PGSERVICE }
-    & $dump -h $HostBanco -p $Porta -U $Usuario -d $Banco -Fc -f $temporario
+    $opcoes = @()
+    if ($SemInteracao) { $opcoes += '--no-password' }
+    & $dump -h $HostBanco -p $Porta -U $Usuario -d $Banco -Fc -f $temporario @opcoes
     if ($LASTEXITCODE -ne 0) { throw 'pg_dump falhou.' }
     $item = Get-Item -LiteralPath $temporario -ErrorAction Stop
     if ($item.Length -eq 0) { throw 'Backup vazio.' }

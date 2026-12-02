@@ -1,5 +1,8 @@
 # Backup e restauração técnica do PostgreSQL
 
+Para a operação manual com inicializador Windows, criptografia e mídia
+externa, consulte o [guia de backup manual](backup-manual.md).
+
 Estes scripts usam `pg_dump`, `pg_restore` e `psql` oficiais. Exigem ferramentas
 PostgreSQL no `PATH`, acesso ao servidor e uma conta apropriada. Informe sempre
 host, porta, banco e usuário; não há destino padrão. Configure autenticação

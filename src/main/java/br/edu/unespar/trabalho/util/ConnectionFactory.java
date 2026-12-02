@@ -34,7 +34,7 @@ public class ConnectionFactory {
             byte[] protegida = configuracaoProtegida;
             if (protegida == null) throw new ConfiguracaoConexao.Falha("Configure a conexão PostgreSQL para começar.");
             try (var credenciais = ConfiguracaoConexao.abrir(protegida)) {
-                return ConfiguracaoConexao.conectar(credenciais.dados(), credenciais.senha(), false);
+                return ConfiguracaoConexao.conectar(credenciais.dados(), credenciais.senha(), credenciais.certificado(), false);
             }
         } catch (SQLException e) {
             throw ConfiguracaoConexao.diagnostico(e);

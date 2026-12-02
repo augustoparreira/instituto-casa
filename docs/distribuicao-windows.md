@@ -42,11 +42,12 @@ servidor, porta, banco, usuário e senha do PostgreSQL. Use uma base preparada
 pelo responsável técnico e uma conta JDBC com os privilégios da aplicação.
 
 1. Informe os dados e, para servidor remoto, selecione o certificado PEM da
-   autoridade certificadora aprovado pelo responsável técnico. Guarde o
-   certificado em um caminho local estável com acesso de escrita restrito.
-2. Clique em **Testar conexão** para verificar as credenciais, o acesso de
-   leitura e os principais objetos do esquema. A verificação não executa
-   migrações. O salvamento repete a verificação.
+   autoridade certificadora aprovado pelo responsável técnico. Use um
+   arquivo X.509 de até 64 KB em uma unidade local. Caminhos de rede e pontos
+   de redirecionamento são recusados.
+2. Clique em **Testar conexão** para verificar as credenciais, o esquema e
+   os privilégios JDBC. O salvamento repete a verificação com os mesmos bytes
+   do certificado que serão protegidos.
 3. Clique em **Salvar configuração**, feche e reabra o executável. Entre
    com o login e a senha institucionais.
 4. Use **Configurar conexão** na tela de login quando precisar substituir a
@@ -60,10 +61,14 @@ Na interface, localhost aponta para 127.0.0.1. Para loopback IPv6,
 informe ::1. Em falhas temporárias, confira o serviço e tente novamente.
 
 A configuração fica em %LOCALAPPDATA%\InstitutoCASA\conexao.dat. DPAPI
-protege em conjunto os componentes da URL, o usuário, a senha e o caminho
-do certificado. O arquivo tem formato versionado e é substituído
-atomicamente, com acesso restrito à conta Windows. Após trocar de conta ou
-computador, configure novamente. O arquivo não faz parte do backup do banco.
+protege em conjunto os componentes da URL, o usuário, a senha e o conteúdo
+do certificado importado. Remover, editar ou mover o PEM original não afeta
+a conexão salva. Para trocar a autoridade certificadora, salve uma nova
+configuração. O arquivo tem formato versionado e é substituído atomicamente,
+com acesso restrito à conta Windows. Configurações locais do formato anterior
+continuam legíveis. Configurações remotas desse formato exigem reconfiguração
+para incorporar o certificado. Após trocar de conta ou computador, configure
+novamente. O arquivo não faz parte do backup do banco.
 
 Em desenvolvimento e ensaios, casa.db.url, casa.db.user e casa.db.password
 continuam tendo precedência sobre as variáveis CASA_DB_URL, CASA_DB_USER e
@@ -77,6 +82,26 @@ O runtime distribuído dispensa Java, Maven e IntelliJ no destino. Para
 imprimir ou salvar PDF, o Windows precisa ter uma impressora adequada.
 O backup manual tem dependências próprias, listadas no seu manual.
 
+### Alcance do teste de conexão
+
+O teste consulta apenas metadados e valida as tabelas e colunas dos fluxos
+JDBC, incluindo PIA, Agenda, Relatórios e retenção. Confere as sequências das
+três colunas de identidade e os privilégios efetivos de leitura, inclusão,
+edição e exclusão usados pelos fluxos da aplicação. No PIA, a conta precisa
+consultar e atualizar o envio. O teste não exige criar ou excluir planos. A
+administração de contas também precisa
+do privilégio de tabela que permita o bloqueio existente em EquipeTecnica.
+Conceder UPDATE nessa tabela atende ao bloqueio sem introduzir privilégios de
+manutenção, TRUNCATE ou superusuário. As sequências de identidade são usadas
+implicitamente pelos INSERTs e dispensam grants diretos. Os perfis do
+Instituto seguem sendo autorizados pelo aplicativo.
+
+O teste não grava dados, não avança sequências e não executa migrações.
+A validação não substitui um teste dos fluxos com a conta de aplicação.
+Tipos, constraints, índices, políticas de linha, gatilhos e estados de dados
+não são auditados integralmente. Os objetos são resolvidos conforme o
+search_path da conta JDBC. A conta deve ter acesso ao banco e a seus esquemas.
+
 ### Bibliotecas nativas
 
 Os JARs jna e jna-platform são distribuídos na versão 5.19.1, sob a opção
@@ -85,10 +110,12 @@ licença da libffi incorporada à DLL. Em 02/12/2026, a consulta ao OSV para os
 dois artefatos Maven nessa versão não retornou avisos.
 
 O manifesto SHA-256 inclui ambos os JARs e app/native/jnidispatch.dll,
-extraída do JAR Maven para Windows x64. O executável resolve a pasta
-nativa a partir da imagem e desabilita a procura no sistema e no
-classpath e a extração automática, para a DLL da JNA. DPAPI usa a
-Crypt32.dll do diretório de sistema do Windows, sem escopo de máquina
+extraída do JAR Maven para Windows x64. Antes de inicializar a JNA, o
+aplicativo localiza a pasta nativa a partir do próprio JAR e confere o
+conteúdo da DLL com o artefato JNA distribuído. Parâmetros JVM que indiquem
+outro caminho são recusados. O carregamento desabilita a procura e a extração
+alternativas do stub. As DLLs Win32 usadas pela proteção são vinculadas ao
+diretório de sistema do Windows. DPAPI usa a Crypt32.dll, sem escopo de máquina
 ou janelas de confirmação do sistema. A configuração persistente
 fica indisponível se a proteção do Windows falhar. A pasta da aplicação
 deve ser instalada sob controle do responsável técnico.

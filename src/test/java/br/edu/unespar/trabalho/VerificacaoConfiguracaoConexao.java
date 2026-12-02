@@ -132,10 +132,16 @@ public final class VerificacaoConfiguracaoConexao {
             verifica(true, "TLS remoto simulado com certificado e hostname verificados");
             var diferente = new ConfiguracaoConexao.Dados("127.000.000.001", dados.porta(), BANCO, USUARIO, certificado.toString());
             falha("conexão TLS", () -> ConfiguracaoConexao.testar(diferente, senha));
+            validarCertificadoPersistido(dados, senha, arquivo, certificado);
         }
         falha("sem parâmetros", () -> new ConfiguracaoConexao.Dados("localhost?sslmode=disable", dados.porta(), BANCO, USUARIO, ""));
         falha("nome do banco", () -> new ConfiguracaoConexao.Dados("localhost", dados.porta(), BANCO + "?sslmode=disable", USUARIO, ""));
-        falha("autoridade certificadora", () -> new ConfiguracaoConexao.Dados("servidor.exemplo", dados.porta(), BANCO, USUARIO, ""));
+        falha("autoridade certificadora", () -> ConfiguracaoConexao.testar(
+                new ConfiguracaoConexao.Dados("servidor.exemplo", dados.porta(), BANCO, USUARIO, ""), senha));
+        falha("unidade local", () -> ConfiguracaoConexao.testar(
+                new ConfiguracaoConexao.Dados("servidor.exemplo", dados.porta(), BANCO, USUARIO,
+                        "\\\\casa-inexistente\\share\\ca.pem"), senha));
+        validarPapeisJdbc(dados);
 
         try (var bloqueio = FileChannel.open(arquivo, StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)) {
             falha("arquivo anterior foi preservado", () -> ConfiguracaoConexao.testarESalvar(dados, senha));
@@ -161,20 +167,72 @@ public final class VerificacaoConfiguracaoConexao {
         perfis();
     }
 
+    private static void validarCertificadoPersistido(ConfiguracaoConexao.Dados local, char[] senha,
+                                                    Path arquivo, Path original) throws Exception {
+        byte[] configuracaoLocal = Files.readAllBytes(arquivo);
+        Path pem = Files.createTempFile(arquivo.getParent(), "ca-ensaio-", ".pem");
+        try {
+            var remoto = new ConfiguracaoConexao.Dados("127.1", local.porta(), BANCO, USUARIO, pem.toString());
+            Files.write(pem, new byte[64 * 1024 + 1]);
+            falha("até 64 KB", () -> ConfiguracaoConexao.testar(remoto, senha));
+            Files.copy(original, pem, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            ConfiguracaoConexao.testarESalvar(remoto, senha);
+            byte[] configuracaoRemota = Files.readAllBytes(arquivo);
+
+            Files.writeString(pem, "arquivo alterado fora do aplicativo");
+            ConnectionFactory.prepararInicio();
+            verifica(conexaoTls(), "o PEM alterado não modifica a conexão TLS salva");
+            falha("certificado X.509 válido", () -> ConfiguracaoConexao.testarESalvar(remoto, senha));
+            verifica(Arrays.equals(configuracaoRemota, Files.readAllBytes(arquivo)), "falha de importação preserva configuração TLS");
+            Files.delete(pem);
+            ConnectionFactory.prepararInicio();
+            verifica(conexaoTls(), "o PEM removido não modifica a conexão TLS salva");
+        } finally {
+            Files.deleteIfExists(pem);
+            Files.write(arquivo, configuracaoLocal);
+            ConnectionFactory.prepararInicio();
+        }
+    }
+
+    private static boolean conexaoTls() throws Exception {
+        try (var conexao = ConnectionFactory.getConnection();
+             var resultado = conexao.createStatement().executeQuery(
+                     "SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()")) {
+            return resultado.next() && resultado.getBoolean(1);
+        }
+    }
+
+    private static void validarPapeisJdbc(ConfiguracaoConexao.Dados dados) throws Exception {
+        String senhaEnsaio = System.getenv("CASA_JDBC_SENHA_PAPEIS_ENSAIO");
+        if (senhaEnsaio == null) return;
+        char[] senha = senhaEnsaio.toCharArray();
+        try {
+            var leitura = new ConfiguracaoConexao.Dados("localhost", dados.porta(), BANCO, "casa_jdbc_leitura", "");
+            falha("permissão de inclusão em pessoa", () -> ConfiguracaoConexao.testar(leitura, senha));
+            var menor = new ConfiguracaoConexao.Dados("localhost", dados.porta(), BANCO, "casa_jdbc_minimo", "");
+            ConfiguracaoConexao.testar(menor, senha);
+            verifica(true, "a conta de aplicação sem privilégios administrativos foi aprovada");
+        } finally {
+            Arrays.fill(senha, '\0');
+        }
+    }
+
     private static void perfis() throws Exception {
         var dao = new EquipeTecnicaDAO();
         String prefixo = "ensaio-jdbc-";
         var perfis = NivelAcesso.values();
         var admin = VerificacaoContas.conta(91444400001L, prefixo + NivelAcesso.ADMINISTRADOR.name().toLowerCase(java.util.Locale.ROOT), NivelAcesso.ADMINISTRADOR);
-        verifica(dao.criarPrimeiroAdministrador(admin), "criação de administrador fictício");
-        verifica(Sessao.entrar(admin.getLogin(), VerificacaoContas.SENHA).getPerfil() == NivelAcesso.ADMINISTRADOR,
-                "autenticação de Administrador com JDBC persistido");
-        for (var perfil : perfis) {
-            if (perfil == NivelAcesso.ADMINISTRADOR) continue;
-            String login = prefixo + perfil.name().toLowerCase(java.util.Locale.ROOT);
-            verifica(dao.inserir(VerificacaoContas.conta(91444400005L + perfil.ordinal(), login, perfil)), "criação do perfil fictício");
+        if (Sessao.entrar(admin.getLogin(), VerificacaoContas.SENHA) == null) {
+            verifica(dao.criarPrimeiroAdministrador(admin), "criação de administrador fictício");
+            Sessao.entrar(admin.getLogin(), VerificacaoContas.SENHA);
+            for (var perfil : perfis) {
+                if (perfil == NivelAcesso.ADMINISTRADOR) continue;
+                String login = prefixo + perfil.name().toLowerCase(java.util.Locale.ROOT);
+                verifica(dao.inserir(VerificacaoContas.conta(91444400005L + perfil.ordinal(), login, perfil)),
+                        "criação do perfil fictício");
+            }
         }
-        Sessao.limparSessao();
+         Sessao.limparSessao();
         for (var perfil : perfis) {
             verifica(Sessao.entrar(prefixo + perfil.name().toLowerCase(java.util.Locale.ROOT), VerificacaoContas.SENHA).getPerfil() == perfil,
                     "autenticação e verificação de perfil com JDBC persistido");

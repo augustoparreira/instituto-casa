@@ -20,8 +20,9 @@ import java.util.Properties;
 
 /** Validação, teste e armazenamento da configuração JDBC do perfil Windows atual. */
 public final class ConfiguracaoConexao {
-    private static final int FORMATO = 0x43415301;
-    private static final int MAX_ARQUIVO = 65536;
+    private static final int FORMATO_ANTERIOR = 0x43415301;
+    private static final int FORMATO = 0x43415302;
+    private static final int MAX_ARQUIVO = 96 * 1024;
     private static final java.util.logging.Logger LOG_JDBC = java.util.logging.Logger.getLogger("org.postgresql");
 
     private ConfiguracaoConexao() {}
@@ -46,9 +47,7 @@ public final class ConfiguracaoConexao {
                 throw new Falha("Informe o usuário PostgreSQL.");
             }
             if (certificado.length() > 4096) throw new Falha("O caminho do certificado é muito longo.");
-            if (!servidorLocal(servidor) && certificado.isEmpty()) {
-                throw new Falha("Selecione o certificado da autoridade certificadora para a conexão remota.");
-            }
+
             if (servidorLocal(servidor)) certificado = "";
         }
 
@@ -107,8 +106,9 @@ public final class ConfiguracaoConexao {
             try (var entrada = Files.newInputStream(arquivo, LinkOption.NOFOLLOW_LINKS)) {
                 bytes = entrada.readNBytes(MAX_ARQUIVO + 1);
             }
-            if (bytes.length <= Integer.BYTES || bytes.length > MAX_ARQUIVO
-                    || ByteBuffer.wrap(bytes).getInt() != FORMATO) throw new IOException();
+            if (bytes.length <= Integer.BYTES || bytes.length > MAX_ARQUIVO) throw new IOException();
+            int formato = ByteBuffer.wrap(bytes).getInt();
+            if (formato != FORMATO && formato != FORMATO_ANTERIOR) throw new IOException();
             byte[] cifra = Arrays.copyOfRange(bytes, Integer.BYTES, bytes.length);
             try (var credenciais = abrir(cifra)) {
                 return cifra;
@@ -121,27 +121,34 @@ public final class ConfiguracaoConexao {
     }
 
     public static void testar(Dados dados, char[] senha) {
+        testar(dados, senha, lerCertificado(dados));
+    }
+
+    private static void testar(Dados dados, char[] senha, byte[] certificado) {
         validarSenha(senha);
-        try (Connection conexao = conectar(dados, senha, true);
-             var comando = conexao.createStatement()) {
-            comando.setQueryTimeout(4);
-            // Confere os objetos de referência com o mesmo search_path usado pela aplicação.
-            String[] verificacoes = {
-                    "SELECT p.cpf, p.nome_completo, e.login, e.nivel_acesso, e.senha, e.senha_formato, e.ativo, e.versao_sessao "
-                            + "FROM Pessoa p JOIN EquipeTecnica e ON p.cpf = e.cpf_equipe WHERE false",
-                    "SELECT 1 FROM Adolescente WHERE false",
-                    "SELECT 1 FROM MedidaSocioeducativa WHERE false",
-                    "SELECT id_medida FROM Frequencia WHERE false",
-                    "SELECT 1 FROM EventoAgenda WHERE false",
-                    "SELECT 1 FROM DesligamentoInstitucional WHERE false"
-            };
-            for (String consulta : verificacoes) {
-                try (var resultado = comando.executeQuery(consulta)) {
-                    // O PostgreSQL verifica objetos e privilégios sem devolver cadastros.
-                }
-            }
+        try (Connection conexao = conectar(dados, senha, certificado, true)) {
+            ContratoEsquemaJdbc.verificar(conexao);
         } catch (SQLException e) {
             throw diagnostico(e);
+        }
+    }
+
+    private static byte[] lerCertificado(Dados dados) {
+        if (servidorLocal(dados.servidor())) return new byte[0];
+        if (dados.certificado().isEmpty()) {
+            throw new Falha("Selecione o certificado da autoridade certificadora para a conexão remota.");
+        }
+        try {
+            Path arquivo = Path.of(dados.certificado());
+            ProtecaoWindows.verificarCertificadoLocal(arquivo);
+            if (!Files.isRegularFile(arquivo, LinkOption.NOFOLLOW_LINKS)) throw new IOException();
+            try (var entrada = Files.newInputStream(arquivo, LinkOption.NOFOLLOW_LINKS)) {
+                byte[] certificado = entrada.readNBytes(CertificadoJdbc.MAXIMO + 1);
+                CertificadoJdbc.armazenamento(certificado);
+                return certificado;
+            }
+        } catch (IOException | java.security.GeneralSecurityException | IllegalArgumentException | SecurityException e) {
+            throw new Falha("Selecione um certificado X.509 válido de até 64 KB em uma unidade local, sem atalhos ou redirecionamentos.");
         }
     }
 
@@ -150,9 +157,10 @@ public final class ConfiguracaoConexao {
             throw new Falha("A conexão veio da configuração externa. Feche o aplicativo e remova essas definições para salvar pela interface.");
         }
         ProtecaoWindows.verificar();
-        testar(dados, senha);
+        byte[] certificado = lerCertificado(dados);
+        testar(dados, senha, certificado);
         Path destino = arquivo();
-        ByteBuffer texto = ByteBuffer.allocate(16000);
+        ByteBuffer texto = ByteBuffer.allocate(16000 + certificado.length);
         byte[] plano = null;
         Path temporario = null;
         try {
@@ -160,7 +168,7 @@ public final class ConfiguracaoConexao {
             escrever(texto, dados.servidor());
             escrever(texto, dados.banco());
             escrever(texto, dados.usuario());
-            escrever(texto, dados.certificado());
+            texto.putInt(certificado.length).put(certificado);
             texto.putInt(senha.length);
             for (char caractere : senha) texto.putChar(caractere);
             plano = Arrays.copyOf(texto.array(), texto.position());
@@ -204,9 +212,27 @@ public final class ConfiguracaoConexao {
         char[] senha = null;
         try {
             ByteBuffer dados = ByteBuffer.wrap(plano);
-            if (dados.getInt() != FORMATO) throw new IllegalArgumentException();
+            int formato = dados.getInt();
+            if (formato != FORMATO && formato != FORMATO_ANTERIOR) throw new IllegalArgumentException();
             int porta = dados.getInt();
-            Dados conexao = new Dados(ler(dados, 253), porta, ler(dados, 63), ler(dados, 256), ler(dados, 4096));
+            Dados conexao = new Dados(ler(dados, 253), porta, ler(dados, 63), ler(dados, 256), "");
+            byte[] certificado;
+            if (formato == FORMATO_ANTERIOR) {
+                if (!servidorLocal(conexao.servidor())) {
+                    throw new Falha("Configure a conexão novamente para incorporar o certificado do servidor.");
+                }
+                ler(dados, 4096);
+                certificado = new byte[0];
+            } else {
+                int tamanhoCertificado = dados.getInt();
+                if (tamanhoCertificado < 0 || tamanhoCertificado > CertificadoJdbc.MAXIMO
+                        || tamanhoCertificado > dados.remaining()
+                        || (tamanhoCertificado == 0) != servidorLocal(conexao.servidor())) {
+                    throw new IllegalArgumentException();
+                }
+                certificado = new byte[tamanhoCertificado];
+                dados.get(certificado);
+            }
             int tamanho = dados.getInt();
             if (tamanho < 1 || tamanho > 2048 || dados.remaining() != tamanho * Character.BYTES) {
                 throw new IllegalArgumentException();
@@ -214,7 +240,10 @@ public final class ConfiguracaoConexao {
             senha = new char[tamanho];
             for (int i = 0; i < tamanho; i++) senha[i] = dados.getChar();
             validarSenha(senha);
-            return new Credenciais(conexao, senha);
+            return new Credenciais(conexao, senha, certificado);
+        } catch (Falha e) {
+            if (senha != null) Arrays.fill(senha, '\0');
+            throw e;
         } catch (RuntimeException e) {
             if (senha != null) Arrays.fill(senha, '\0');
             throw new Falha("O conteúdo da configuração local está inválido. Configure a conexão novamente.");
@@ -238,7 +267,7 @@ public final class ConfiguracaoConexao {
         return texto.toString();
     }
 
-    static Connection conectar(Dados dados, char[] senha, boolean teste) throws SQLException {
+    static Connection conectar(Dados dados, char[] senha, byte[] certificado, boolean teste) throws SQLException {
         // Diagnósticos do driver podem incluir parâmetros da conexão. A interface usa erros sanitizados.
         LOG_JDBC.setLevel(java.util.logging.Level.OFF);
         Properties opcoes = new Properties();
@@ -250,19 +279,10 @@ public final class ConfiguracaoConexao {
         if (servidorLocal(dados.servidor())) {
             opcoes.setProperty("sslmode", "disable");
         } else {
-            try {
-                Path certificado = Path.of(dados.certificado());
-                if (!certificado.isAbsolute() || !Files.isRegularFile(certificado) || !Files.isReadable(certificado)) {
-                    throw new IllegalArgumentException();
-                }
-            } catch (IllegalArgumentException | SecurityException e) {
-                throw new Falha("Não foi possível ler o certificado da autoridade certificadora.");
-            }
             opcoes.setProperty("gssEncMode", "disable");
             opcoes.setProperty("sslmode", "verify-full");
-            opcoes.setProperty("sslcert", "");
-            opcoes.setProperty("sslkey", "");
-            opcoes.setProperty("sslrootcert", dados.certificado());
+            opcoes.setProperty("sslfactory", CertificadoJdbc.class.getName());
+            opcoes.setProperty(CertificadoJdbc.PROPRIEDADE, java.util.Base64.getEncoder().encodeToString(certificado));
         }
         try {
             return DriverManager.getConnection(dados.url(), opcoes);
@@ -298,7 +318,7 @@ public final class ConfiguracaoConexao {
         return new Falha("Não foi possível validar a conexão TLS. Confira o certificado e o nome do servidor.");
     }
 
-    record Credenciais(Dados dados, char[] senha) implements AutoCloseable {
+    record Credenciais(Dados dados, char[] senha, byte[] certificado) implements AutoCloseable {
         @Override public void close() { Arrays.fill(senha, '\0'); }
     }
 }

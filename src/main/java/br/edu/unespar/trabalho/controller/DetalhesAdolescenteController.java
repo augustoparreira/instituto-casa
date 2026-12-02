@@ -1074,7 +1074,7 @@ public class DetalhesAdolescenteController {
         alternar(lblRetencao, consultar);
         if (!consultar) return;
         long cpf = cpfAtual;
-        ConsultaInterface.iniciar(boxRetencao, () -> desligamentoDAO.consultar(cpf), situacao -> {
+        ConsultaInterface.iniciar(lblNome, () -> desligamentoDAO.consultar(cpf), situacao -> {
             if (geracao != geracaoRetencao) return;
             situacaoRetencao = situacao;
             var periodo = situacao.ultimo();

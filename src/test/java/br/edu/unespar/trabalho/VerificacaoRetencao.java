@@ -8,22 +8,33 @@ import br.edu.unespar.trabalho.dao.EquipeTecnicaDAO;
 import br.edu.unespar.trabalho.model.*;
 import br.edu.unespar.trabalho.service.AcessoNegadoException;
 import br.edu.unespar.trabalho.util.ConnectionFactory;
+import br.edu.unespar.trabalho.util.ConsultaInterface;
 import br.edu.unespar.trabalho.util.Sessao;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
+import javafx.concurrent.WorkerStateEvent;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.Pane;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
 
@@ -221,6 +232,9 @@ public final class VerificacaoRetencao {
         Platform.startup(() -> Platform.setImplicitExit(false));
         Stage janela = fx(Stage::new);
         try {
+            fx(() -> { janela.show(); return null; });
+            testarAberturasDoPerfil(janela);
+
             Parent lista = fx(() -> carregar(janela, "AdolescentesView").getRoot());
             var filtro = (CheckBox) lista.lookup("#chkRevisaoRetencao");
             var itens = (ListView<?>) lista.lookup("#listAdolescentes");
@@ -268,6 +282,128 @@ public final class VerificacaoRetencao {
             fx(() -> { janela.close(); return null; });
             Platform.exit();
         }
+    }
+
+    private static void testarAberturasDoPerfil(Stage janela) throws Exception {
+        Parent peloPainel = fx(() -> {
+            var painel = carregar(janela, "Dashboard");
+            var linhas = (Pane) painel.getNamespace().get("vboxAdolescentes");
+            Node linha = linhas.getChildren().stream()
+                    .filter(no -> no.getUserData() instanceof AdolescenteDTO jovem && cpf(jovem) == CPF)
+                    .findFirst().orElseThrow();
+            clicar(linha);
+            return janela.getScene().getRoot();
+        });
+        conferirPerfilVigente(peloPainel, "abertura pelo Painel");
+
+        var lista = fx(() -> {
+            var loader = carregar(janela, "AdolescentesView");
+            @SuppressWarnings("unchecked")
+            var itens = (ListView<AdolescenteDTO>) loader.getNamespace().get("listAdolescentes");
+            return itens;
+        });
+        aguardar(() -> lista.getItems().stream().anyMatch(jovem -> cpf(jovem) == CPF));
+        Parent pelaLista = fx(() -> {
+            var jovem = lista.getItems().stream().filter(item -> cpf(item) == CPF).findFirst().orElseThrow();
+            lista.getSelectionModel().select(jovem);
+            clicar(lista);
+            return janela.getScene().getRoot();
+        });
+        conferirPerfilVigente(pelaLista, "abertura pela lista de Adolescentes");
+
+        Parent aposSalvar = fx(() -> {
+            var cadastro = carregar(janela, "CadastroAdolescenteView");
+            ((CadastroAdolescenteController) cadastro.getController()).carregarParaEdicao(CPF);
+            ((TextField) cadastro.getNamespace().get("txtEndereco")).setText("Rua Fictícia, 10");
+            ((TextField) cadastro.getNamespace().get("txtBairro")).setText("Bairro Fictício");
+            ((TextField) cadastro.getNamespace().get("txtRenda")).setText("1");
+            ((TextField) cadastro.getNamespace().get("txtNome")).setText("Caso fictício elegível revisado");
+            Parent raiz = cadastro.getRoot();
+            Button salvar = raiz.lookupAll(".button").stream().filter(Button.class::isInstance)
+                    .map(Button.class::cast).filter(botao -> "Salvar Cadastro".equals(botao.getText()))
+                    .findFirst().orElseThrow();
+            var titulo = new CompletableFuture<String>();
+            Platform.runLater(() -> {
+                for (Window janelaModal : List.copyOf(Window.getWindows())) {
+                    if (janelaModal instanceof Stage modal && modal.isShowing()
+                            && modal.getScene().getRoot() instanceof DialogPane pane) {
+                        titulo.complete(modal.getTitle());
+                        ((Button) pane.lookupButton(ButtonType.OK)).fire();
+                        return;
+                    }
+                }
+            });
+            salvar.fire();
+            verifica("Cadastro salvo".equals(titulo.getNow("")), "gravação pelo formulário real");
+            return janela.getScene().getRoot();
+        });
+        conferirPerfilVigente(aposSalvar, "reabertura após salvar o cadastro");
+        verifica(fx(() -> ((Label) aposSalvar.lookup("#lblNome")).getText().endsWith("revisado")),
+                "perfil reaberto mostra os dados gravados");
+
+        conferirDescarte(janela, aposSalvar, true);
+        Parent outroPerfil = fx(() -> carregarPerfil(janela));
+        conferirPerfilVigente(outroPerfil, "perfil antes da troca de sessão");
+        conferirDescarte(janela, outroPerfil, false);
+    }
+
+    private static long cpf(AdolescenteDTO jovem) {
+        return Long.parseLong(jovem.getCpf().replaceAll("[^0-9]", ""));
+    }
+
+    private static void clicar(Node no) {
+        no.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED, 0, 0, 0, 0, MouseButton.PRIMARY, 1,
+                false, false, false, false, false, false, false, false, false, true, null));
+    }
+
+    private static void conferirPerfilVigente(Parent perfil, String caminho) throws Exception {
+        try {
+            aguardar(() -> perfil.lookup("#btnRegistrarRetorno") instanceof Button botao && botao.isVisible());
+        } catch (AssertionError erro) {
+            throw new AssertionError(caminho + ": a consulta de retenção não concluiu.", erro);
+        }
+        verifica(fx(() -> ((Label) perfil.lookup("#lblRetencao")).getText().startsWith("Desligamento vigente desde ")
+                && perfil.lookup("#btnCorrigirDesligamento").isVisible()
+                && perfil.lookup("#btnHistoricoDesligamento").isVisible()
+                && !perfil.lookup("#btnDesligar").isVisible()), caminho + " exibe as ações do desligamento vigente");
+    }
+
+    private static void conferirDescarte(Stage janela, Parent perfil, boolean trocarTela) throws Exception {
+        var resultadoLido = new CountDownLatch(1);
+        var liberarResultado = new CountDownLatch(1);
+        var consultaTerminou = new CountDownLatch(1);
+        var entregou = new AtomicBoolean(false);
+        var tarefa = fx(() -> {
+            var consulta = ConsultaInterface.iniciar(perfil.lookup("#lblNome"), () -> {
+                var situacao = DAO.consultar(CPF);
+                resultadoLido.countDown();
+                try {
+                    if (!liberarResultado.await(10, TimeUnit.SECONDS))
+                        throw new IllegalStateException("O teste não liberou a consulta.");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return situacao;
+            }, situacao -> entregou.set(true), falha -> entregou.set(true));
+            consulta.addEventHandler(WorkerStateEvent.WORKER_STATE_SUCCEEDED, evento -> consultaTerminou.countDown());
+            return consulta;
+        });
+        try {
+            if (!resultadoLido.await(10, TimeUnit.SECONDS))
+                throw new AssertionError("A consulta de retenção não leu o resultado.");
+            if (trocarTela) {
+                fx(() -> { janela.getScene().setRoot(new Pane()); return null; });
+            } else {
+                entrar("admin");
+            }
+        } finally {
+            liberarResultado.countDown();
+        }
+        if (!consultaTerminou.await(10, TimeUnit.SECONDS))
+            throw new AssertionError("A consulta de retenção não terminou com sucesso.");
+        verifica(fx(() -> tarefa.getValue().ultimo().vigente() && !entregou.get()),
+                trocarTela ? "resultado descartado após trocar a tela" : "resultado descartado após iniciar outra sessão");
     }
 
     private static FXMLLoader carregar(Stage janela, String tela) throws Exception {

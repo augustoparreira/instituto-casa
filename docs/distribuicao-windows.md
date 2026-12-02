@@ -134,10 +134,60 @@ O ensaio ocorreu neste computador. A validação da imagem em um Windows
 limpo, sem Java ou ferramentas de desenvolvimento instalados, continua
 pendente.
 
-## Próxima etapa
+## Instalador MSI x64
 
-O MSI poderá empacotar a imagem validada. Defina um UpgradeCode estável,
-atalhos e assinatura. Teste instalação, atualização e desinstalação em um
-Windows limpo, com configuração, banco e arquivos do usuário fora da pasta
-gerenciada pelo instalador. O backup manual continua com as dependências
-descritas no [manual](backup-manual.md).
+O MSI instala o app-image em Arquivos de Programas para todas as contas
+Windows. O assistente em português inclui a identidade do Instituto e cria
+atalhos na área de trabalho e no menu Iniciar. Para remover, use
+**Configurações > Aplicativos > Aplicativos instalados**. Abra pelo atalho
+com a conta Windows de uso cotidiano e configure a conexão na primeira abertura.
+
+### Geração
+
+Use PowerShell 7.4+, SDK .NET x64 10.0.404 e a imagem gerada pelo jpackage
+do Java 21. Baixe o SDK de fonte oficial, confira o SHA-512 nos metadados da
+Microsoft e verifique a assinatura de dotnet.exe. O SDK pode ser extraído
+em uma pasta de build sem alterar o PATH. Use DOTNET_CLI_HOME e NUGET_PACKAGES
+para isolar o cache e DOTNET_GENERATE_ASPNET_CERTIFICATE=false para dispensar
+o certificado de desenvolvimento do ASP.NET.
+
+O build restaura WixToolset.Sdk e WixToolset.UI.wixext 7.0.1 pelo NuGet
+oficial. O arquivo de lock fixa o conteúdo da extensão. Verifique as
+assinaturas dos dois pacotes com dotnet nuget verify --all. Confirme antes
+o aceite da EULA OSMF e a eventual obrigação de taxa. Depois execute:
+
+    ./scripts/empacotar-msi.ps1 -Imagem 'C:\build\imagem' -DotNet 'C:\tools\dotnet\dotnet.exe' -AceitarEulaWix
+
+A pasta da imagem deve conter manifesto.json e a subpasta Instituto CASA.
+A versão é a da imagem. Para outra imagem aprovada informe -CommitImagem.
+O script confere o conjunto de arquivos e os hashes e grava o pacote e
+seu SHA-256 em target/msi-<versão>. O commit padrão é o da imagem 1.0.2.
+O destino usa Windows Installer. O runtime Java 21 e seus avisos acompanham
+o aplicativo. Maven, .NET e WiX são ferramentas de build.
+
+### Atualização e dados
+
+Publique versões crescentes de três partes e mantenha o UpgradeCode.
+Cada release usa um MSI completo. A remoção da versão anterior ocorre
+dentro da transação do Windows Installer. Feche o aplicativo em todas
+as sessões antes de atualizar ou remover. O MSI verifica o processo
+antes de alterar arquivos. Evite reabrir o aplicativo durante o processo.
+
+O MSI gerencia binários e atalhos. A configuração DPAPI em
+%LOCALAPPDATA%\InstitutoCASA\conexao.dat, o PostgreSQL e os backups
+permanecem fora da instalação. A preparação do banco, a execução de
+migrações e o [backup manual](backup-manual.md) são procedimentos separados.
+
+### Validação manual
+
+Use uma VM Windows x64 descartável com dados fictícios. Confira o assistente,
+o logotipo, os atalhos, a abertura sem terminal e sem elevação, a configuração
+inicial, o login e a proteção contra escrita nos binários por uma conta comum.
+Use duas versões crescentes para testar atualização, rollback após falha,
+bloqueio com o aplicativo aberto e recusa de downgrade. Teste desinstalação e
+reinstalação, conferindo a preservação do DPAPI, banco e backups.
+
+O MSI de ensaio está sem assinatura digital. Verifique seu SHA-256 por
+um canal confiável. O Windows pode mostrar publicador desconhecido ou
+bloquear a abertura conforme sua política. Assinatura institucional e
+ensaio em Windows limpo permanecem pendentes.

@@ -1,6 +1,8 @@
 package br.edu.unespar.trabalho.controller;
 
 import br.edu.unespar.trabalho.model.EquipeTecnicaDTO;
+import br.edu.unespar.trabalho.util.ConfiguracaoConexao;
+import br.edu.unespar.trabalho.util.ConnectionFactory;
 import br.edu.unespar.trabalho.util.NavegacaoUtil;
 import br.edu.unespar.trabalho.util.Sessao;
 import br.edu.unespar.trabalho.util.Senhas;
@@ -66,12 +68,26 @@ public class LoginController {
                 mostrarAlerta(Alert.AlertType.ERROR, "Acesso Negado", "Usuário ou senha incorretos.");
             }
 
+        } catch (ConfiguracaoConexao.Falha e) {
+            Sessao.limparSessao();
+            mostrarAlerta(Alert.AlertType.ERROR, "Conexão PostgreSQL", e.getMessage());
         } catch (Exception e) {
             Sessao.limparSessao();
             mostrarAlerta(Alert.AlertType.ERROR, "Falha ao entrar", "Não foi possível iniciar o acesso. Confira a conexão, a migração de segurança e a configuração da conta.");
         } finally {
             campoSenha.limpar();
         }
+    }
+
+    @FXML
+    private void configurarConexao() {
+        campoSenha.limpar();
+        if (ConnectionFactory.usaConfiguracaoExterna()) {
+            mostrarAlerta(Alert.AlertType.INFORMATION, "Configuração externa ativa",
+                    "Esta execução usa a configuração externa de desenvolvimento ou teste. Para configurar pela interface, abra o executável sem essas definições.");
+            return;
+        }
+        ConfiguracaoConexaoController.abrir((Stage) btnEntrar.getScene().getWindow(), false, "");
     }
 
     private void mostrarAlerta(Alert.AlertType tipo, String titulo, String mensagem) {

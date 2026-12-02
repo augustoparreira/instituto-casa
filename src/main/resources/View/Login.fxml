@@ -56,6 +56,7 @@
                 <Insets top="20.0" />
             </VBox.margin>
         </Button>
+        <Button text="Configurar conexão" onAction="#configurarConexao" />
         <Region VBox.vgrow="ALWAYS" />
         <HBox alignment="CENTER" maxWidth="Infinity">
             <Label text="Centro de Apoio Social ao Adolescente · Apucarana - PR" styleClass="text-footer-right" />

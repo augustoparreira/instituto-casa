@@ -18,6 +18,15 @@ $jdkInfo = Get-Content -LiteralPath (Join-Path $jdkPath 'release')
 if ($jdkInfo -notcontains 'OS_ARCH="x86_64"') { throw 'O pacote atual exige um JDK Windows x64.' }
 $mvn = (Get-Command -Name $Maven -CommandType Application).Source
 
+function Exportar-EntradaJar([string]$Jar, [string]$Entrada, [string]$Destino) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($Jar)
+    try {
+        $entradas = @($zip.Entries | Where-Object FullName -ceq $Entrada)
+        if ($entradas.Count -ne 1) { throw "Entrada ausente ou duplicada no artefato JNA: $Entrada" }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entradas[0], $Destino)
+    } finally { $zip.Dispose() }
+}
+
 function New-CasaIcone([string]$Origem, [string]$Saida) {
     Add-Type -AssemblyName System.Drawing.Common
     $imagem = [Drawing.Image]::FromFile($Origem)
@@ -87,6 +96,20 @@ try {
         Copy-Item -LiteralPath $jar.FullName -Destination $entrada
     }
 
+    $jna = @($dependencias | Where-Object Name -match '^jna-\d')
+    $jnaPlatform = @($dependencias | Where-Object Name -like 'jna-platform-*.jar')
+    if ($jna.Count -ne 1 -or $jna[0].Name -ne 'jna-5.19.1.jar' -or
+            $jnaPlatform.Count -ne 1 -or $jnaPlatform[0].Name -ne 'jna-platform-5.19.1.jar') {
+        throw 'O pacote requer os dois artefatos JNA 5.19.1.'
+    }
+    $nativo = Join-Path $entrada 'native'
+    $licencas = Join-Path $entrada 'licencas'
+    New-Item -ItemType Directory -Path $nativo, $licencas | Out-Null
+    Exportar-EntradaJar $jna[0].FullName 'com/sun/jna/win32-x86-64/jnidispatch.dll' (Join-Path $nativo 'jnidispatch.dll')
+    Exportar-EntradaJar $jna[0].FullName 'META-INF/AL2.0' (Join-Path $licencas 'Apache-2.0.txt')
+    Exportar-EntradaJar $jna[0].FullName 'META-INF/LICENSE' (Join-Path $licencas 'JNA.txt')
+    Copy-Item -LiteralPath (Join-Path $projeto 'docs/licencas/libffi-jna.txt') -Destination $licencas
+
     $icone = Join-Path $trabalho 'casa.ico'
     New-CasaIcone (Join-Path $projeto 'src/main/resources/View/logo-casa.jpeg') $icone
     $argumentos = @(
@@ -95,7 +118,11 @@ try {
         '--main-jar', $jars[0].Name, '--main-class', 'br.edu.unespar.trabalho.Main',
         '--icon', $icone, '--add-modules', 'java.se,jdk.crypto.ec,jdk.unsupported',
         '--java-options', '--module-path=$APPDIR/fx',
-        '--java-options', '--add-modules=javafx.controls,javafx.fxml'
+        '--java-options', '--add-modules=javafx.controls,javafx.fxml',
+        '--java-options', '-Djna.boot.library.path=$APPDIR/native',
+        '--java-options', '-Djna.nosys=true',
+        '--java-options', '-Djna.noclasspath=true',
+        '--java-options', '-Djna.nounpack=true'
     )
     & $jpackage @argumentos
     if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar o app-image.' }

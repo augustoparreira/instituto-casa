@@ -1,5 +1,8 @@
 package br.edu.unespar.trabalho;
 
+import br.edu.unespar.trabalho.controller.ConfiguracaoConexaoController;
+import br.edu.unespar.trabalho.util.ConfiguracaoConexao;
+import br.edu.unespar.trabalho.util.ConnectionFactory;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
@@ -13,6 +16,13 @@ public class Main extends Application {
     @Override
     public void start(Stage primaryStage) {
         try {
+            try {
+                ConnectionFactory.prepararInicio();
+            } catch (ConfiguracaoConexao.Falha e) {
+                ConfiguracaoConexaoController.abrir(primaryStage, true, e.getMessage());
+                return;
+            }
+
             Parent root = FXMLLoader.load(getClass().getResource("/View/Login.fxml"));
 
             primaryStage.setTitle("Instituto C.A.S.A. - Sistema de Gestão");

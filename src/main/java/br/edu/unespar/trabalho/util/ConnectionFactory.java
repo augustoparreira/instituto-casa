@@ -4,18 +4,41 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
-/** Conexão JDBC configurada externamente, sem credenciais no código-fonte. */
+/** Seleciona a conexão externa ou a configuração protegida do perfil Windows. */
 public class ConnectionFactory {
-    /* Configure casa.db.url/user/password na JVM ou CASA_DB_URL/USER/PASSWORD no ambiente.
-       Não versione credenciais. A compilação não precisa de conexão com o PostgreSQL. */
+    private static volatile byte[] configuracaoProtegida;
+
+    /** Carrega a configuração desta execução sem abrir uma conexão nem executar migrações. */
+    public static void prepararInicio() {
+        if (!usaConfiguracaoExterna()) configuracaoProtegida = ConfiguracaoConexao.carregar();
+    }
+
+    public static boolean usaConfiguracaoExterna() {
+        return configuracao("casa.db.url", "CASA_DB_URL") != null
+                || configuracao("casa.db.user", "CASA_DB_USER") != null
+                || configuracao("casa.db.password", "CASA_DB_PASSWORD") != null;
+    }
+
     public static Connection getConnection() {
         String url = configuracao("casa.db.url", "CASA_DB_URL");
         String usuario = configuracao("casa.db.user", "CASA_DB_USER");
         String senha = configuracao("casa.db.password", "CASA_DB_PASSWORD");
-        if (url == null || url.isBlank() || usuario == null || usuario.isBlank() || senha == null)
-            throw new IllegalStateException("Configure a conexão PostgreSQL no ambiente de execução.");
-        try { return DriverManager.getConnection(url, usuario, senha); }
-        catch (SQLException e) { throw new IllegalStateException("Não foi possível conectar ao PostgreSQL. Confira a configuração e o serviço."); }
+        try {
+            if (url != null || usuario != null || senha != null) {
+                if (url == null || url.isBlank() || usuario == null || usuario.isBlank() || senha == null) {
+                    throw new ConfiguracaoConexao.Falha("A configuração externa está incompleta. Defina a URL, o usuário e a senha do PostgreSQL.");
+                }
+                return DriverManager.getConnection(url, usuario, senha);
+            }
+
+            byte[] protegida = configuracaoProtegida;
+            if (protegida == null) throw new ConfiguracaoConexao.Falha("Configure a conexão PostgreSQL para começar.");
+            try (var credenciais = ConfiguracaoConexao.abrir(protegida)) {
+                return ConfiguracaoConexao.conectar(credenciais.dados(), credenciais.senha(), false);
+            }
+        } catch (SQLException e) {
+            throw ConfiguracaoConexao.diagnostico(e);
+        }
     }
 
     private static String configuracao(String propriedade, String ambiente) {

@@ -1,8 +1,9 @@
 # Imagem Windows autocontida
 
-A imagem inclui o executável gráfico, Java 21 privado, JavaFX nativo para
-Windows x64, driver PostgreSQL, FXML, CSS e imagens. O PostgreSQL é provisionado
-separadamente, conforme [ADMINISTRACAO.md](../ADMINISTRACAO.md).
+A imagem inclui o executável gráfico, runtime Java 21 privado, JavaFX para
+Windows x64, driver PostgreSQL, recursos da interface e JNA 5.19.1 para DPAPI.
+O PostgreSQL é provisionado separadamente, conforme
+[ADMINISTRACAO.md](../ADMINISTRACAO.md).
 
 ## Gerar a imagem
 
@@ -35,17 +36,62 @@ imagens geradas com toolchains diferentes.
 
 ## Executar
 
-Configure CASA_DB_URL, CASA_DB_USER e CASA_DB_PASSWORD externamente para a
-conta Windows que vai executar o programa. Para uma sessão de testes, essas
-variáveis podem ser fornecidas pelo processo que inicia o aplicativo. Use um
-banco previamente preparado e uma conta JDBC com os privilégios da aplicação.
-O login apresentado na interface é o da conta do Instituto C.A.S.A.
-
 Copie a pasta Instituto CASA inteira e abra Instituto CASA.exe com duplo
-clique. O executável usa o runtime da pasta distribuída. No destino bastam
-Windows x64 e acesso ao PostgreSQL. Para imprimir ou salvar PDF, o Windows
-precisa disponibilizar uma impressora adequada, como Microsoft Print to PDF.
-A distribuição anterior continua disponível para suporte técnico.
+clique. Na primeira execução de cada conta Windows, o formulário solicita
+servidor, porta, banco, usuário e senha do PostgreSQL. Use uma base preparada
+pelo responsável técnico e uma conta JDBC com os privilégios da aplicação.
+
+1. Informe os dados e, para servidor remoto, selecione o certificado PEM da
+   autoridade certificadora aprovado pelo responsável técnico. Guarde o
+   certificado em um caminho local estável com acesso de escrita restrito.
+2. Clique em **Testar conexão** para verificar as credenciais, o acesso de
+   leitura e os principais objetos do esquema. A verificação não executa
+   migrações. O salvamento repete a verificação.
+3. Clique em **Salvar configuração**, feche e reabra o executável. Entre
+   com o login e a senha institucionais.
+4. Use **Configurar conexão** na tela de login quando precisar substituir a
+   configuração. Preencha os dados novamente. A configuração anterior
+   continua válida durante a execução e permanece no disco se houver falha
+   na validação ou no salvamento.
+
+Para conexão remota o aplicativo exige TLS e valida o certificado e o
+hostname (modo verify-full). O modo local usa TCP de loopback, sem TLS.
+Na interface, localhost aponta para 127.0.0.1. Para loopback IPv6,
+informe ::1. Em falhas temporárias, confira o serviço e tente novamente.
+
+A configuração fica em %LOCALAPPDATA%\InstitutoCASA\conexao.dat. DPAPI
+protege em conjunto os componentes da URL, o usuário, a senha e o caminho
+do certificado. O arquivo tem formato versionado e é substituído
+atomicamente, com acesso restrito à conta Windows. Após trocar de conta ou
+computador, configure novamente. O arquivo não faz parte do backup do banco.
+
+Em desenvolvimento e ensaios, casa.db.url, casa.db.user e casa.db.password
+continuam tendo precedência sobre as variáveis CASA_DB_URL, CASA_DB_USER e
+CASA_DB_PASSWORD correspondentes. Se qualquer definição externa existir,
+a configuração inteira deve ser fornecida externamente. A interface não
+grava essas credenciais. Evite fornecer senhas em argumentos do processo
+ou em arquivos de inicialização. O modo externo pode apontar para uma
+base de teste, seguindo sua própria configuração de transporte.
+
+O runtime distribuído dispensa Java, Maven e IntelliJ no destino. Para
+imprimir ou salvar PDF, o Windows precisa ter uma impressora adequada.
+O backup manual tem dependências próprias, listadas no seu manual.
+
+### Bibliotecas nativas
+
+Os JARs jna e jna-platform são distribuídos na versão 5.19.1, sob a opção
+Apache 2.0. O diretório app/licencas contém a licença e o aviso da JNA e a
+licença da libffi incorporada à DLL. Em 02/12/2026, a consulta ao OSV para os
+dois artefatos Maven nessa versão não retornou avisos.
+
+O manifesto SHA-256 inclui ambos os JARs e app/native/jnidispatch.dll,
+extraída do JAR Maven para Windows x64. O executável resolve a pasta
+nativa a partir da imagem e desabilita a procura no sistema e no
+classpath e a extração automática, para a DLL da JNA. DPAPI usa a
+Crypt32.dll do diretório de sistema do Windows, sem escopo de máquina
+ou janelas de confirmação do sistema. A configuração persistente
+fica indisponível se a proteção do Windows falhar. A pasta da aplicação
+deve ser instalada sob controle do responsável técnico.
 
 ## Validação manual informada
 
@@ -66,6 +112,5 @@ pendente.
 O MSI poderá empacotar a imagem validada. Defina um UpgradeCode estável,
 atalhos e assinatura. Teste instalação, atualização e desinstalação em um
 Windows limpo, com configuração, banco e arquivos do usuário fora da pasta
-gerenciada pelo instalador. A configuração persistente de credenciais e
-a interface de primeira configuração serão tratadas separadamente. O backup
-manual continua com as dependências descritas no [manual](backup-manual.md).
+gerenciada pelo instalador. O backup manual continua com as dependências
+descritas no [manual](backup-manual.md).

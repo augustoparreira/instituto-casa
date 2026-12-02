@@ -12,7 +12,9 @@ $arquivos = @(
     'org/openjfx/javafx-graphics/21.0.2/javafx-graphics-21.0.2-win.jar',
     'org/openjfx/javafx-controls/21.0.2/javafx-controls-21.0.2-win.jar',
     'org/openjfx/javafx-fxml/21.0.2/javafx-fxml-21.0.2-win.jar',
-    'org/postgresql/postgresql/42.7.2/postgresql-42.7.2.jar'
+    'org/postgresql/postgresql/42.7.2/postgresql-42.7.2.jar',
+    'net/java/dev/jna/jna/5.19.1/jna-5.19.1.jar',
+    'net/java/dev/jna/jna-platform/5.19.1/jna-platform-5.19.1.jar'
 )
 $dependencias = @($arquivos | ForEach-Object { Join-Path $repositorio $_ })
 foreach ($arquivo in $dependencias) {

@@ -47,6 +47,20 @@ Windows x64 e acesso ao PostgreSQL. Para imprimir ou salvar PDF, o Windows
 precisa disponibilizar uma impressora adequada, como Microsoft Print to PDF.
 A distribuição anterior continua disponível para suporte técnico.
 
+## Validação manual informada
+
+Em 01/12/2026, o responsável pelo projeto informou que concluiu o roteiro
+de validação manual do executável gerado a partir do commit
+`699404367049fb145c58c4751914172e16449e83`. O roteiro abrangeu abertura
+do executável, login, Painel, perfil do adolescente, revisão de retenção e
+geração de PDF pelo Microsoft Print to PDF. O ambiente usou PostgreSQL
+isolado e dados fictícios. O encerramento da instância de ensaio foi
+confirmado após o teste.
+
+O ensaio ocorreu neste computador. A validação da imagem em um Windows
+limpo, sem Java ou ferramentas de desenvolvimento instalados, continua
+pendente.
+
 ## Próxima etapa
 
 O MSI poderá empacotar a imagem validada. Defina um UpgradeCode estável,

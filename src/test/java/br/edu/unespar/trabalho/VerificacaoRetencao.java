@@ -62,6 +62,7 @@ public final class VerificacaoRetencao {
         testarCiclos();
         testarRollbackEConcorrencia();
         testarPermissoes();
+        testarSituacaoPelaEquipeTecnica();
         if (List.of(args).contains("--interface")) testarInterface();
         Sessao.limparSessao();
         System.out.println("OK: " + verificacoes + " verificações de retenção.");
@@ -226,6 +227,42 @@ public final class VerificacaoRetencao {
             recusa(AcessoNegadoException.class, () -> DAO.registrarRetorno(CPF, HOJE, periodo), perfil + " não registra retorno");
         }
         entrar("admin");
+    }
+
+    private static void testarSituacaoPelaEquipeTecnica() throws Exception {
+        var adolescentes = new AdolescenteDAO();
+        var periodo = DAO.consultar(CPF).ultimo();
+        var desligado = adolescentes.buscarPorCpf(CPF);
+        var nomeOriginal = desligado.getNomeCompleto();
+        var social = new br.edu.unespar.trabalho.dao.SituacaoSocialDAO().buscarPorCpf(CPF);
+        entrar("tecnica");
+        try {
+            desligado.setNomeCompleto("Alteração fictícia que deve reverter");
+            for (var status : List.of(StatusAdolescente.ATIVO, StatusAdolescente.EM_DESCUMPRIMENTO,
+                    StatusAdolescente.EM_ANALISE_EXTINCAO)) {
+                desligado.setStatus(status);
+                try {
+                    adolescentes.salvarCadastro(desligado, social, new Saude(), new EducacaoTrabalho(), true);
+                    throw new AssertionError("Equipe Técnica alterou a situação de adolescente desligado.");
+                } catch (IllegalArgumentException e) {
+                    verifica("Não foi possível alterar a situação pelo cadastro. Consulte o Administrador.".equals(e.getMessage()),
+                            "Equipe Técnica não grava " + status + " nem recebe detalhes da retenção");
+                }
+            }
+            verifica("INATIVO".equals(situacao(CPF)) && nomeOriginal.equals(adolescentes.buscarPorCpf(CPF).getNomeCompleto()),
+                    "recusa reverte também os dados pessoais incluídos no mesmo pedido");
+            desligado.setNomeCompleto(nomeOriginal);
+            verifica(adolescentes.salvarCadastro(desligado, social, new Saude(), new EducacaoTrabalho(), true, false)
+                    && "INATIVO".equals(situacao(CPF)), "edição técnica legítima sem alterar situação segue disponível");
+
+            var legado = adolescentes.buscarPorCpf(LEGADO);
+            legado.setStatus(StatusAdolescente.ATIVO);
+            verifica(adolescentes.salvarCadastro(legado, social, new Saude(), new EducacaoTrabalho(), true)
+                    && "ATIVO".equals(situacao(LEGADO)), "inatividade comum continua editável pela Equipe Técnica");
+            verifica(adolescentes.excluir(LEGADO), "inativação comum continua disponível");
+        } finally { entrar("admin"); }
+        verifica(periodo.equals(DAO.consultar(CPF).ultimo()) && DAO.consultar(LEGADO).ultimo() == null,
+                "as edições comuns preservam o histórico de retenção e não criam desligamento");
     }
 
     private static void testarInterface() throws Exception {

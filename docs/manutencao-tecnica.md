@@ -10,9 +10,10 @@ distribuição e backup. Registre o hash Git e a versão das ferramentas junto
 com qualquer distribuição entregue. A `feature/integracao-final` recebeu as
 correções de usabilidade no commit `03197d99940750db9086495e63d380bea2c40c08`
 por fast-forward a partir de `add761c92e5e39d4a7e6cefb3dad673cb561a311`.
-A matriz anterior continua em vigor. A proposta de ampliação do acesso
-operacional da Equipe Técnica está em
-`feature/correcoes-permissoes-equipe-tecnica` e depende de aprovação da ONG.
+Em `feature/consolidacao-permissoes`, a matriz ampliada da Equipe Técnica
+é uma decisão de projeto. A confirmação formal da ONG e a incorporação
+da matriz na versão estável continuam pendentes. Backup manual e retenção
+já fazem parte da base estável `182e169`.
 
 ## Preparar e atualizar uma base
 
@@ -50,8 +51,8 @@ usá-lo fora de testes. Use `psql -v ON_ERROR_STOP=1` nas migrações.
   períodos, versões, sequência e restrições. Um backup anterior à migração
   precisa recebê-la antes de abrir a aplicação atualizada. A rotina de
   restauração de teste omite proprietários e privilégios, que devem ser
-  revisados pelo técnico no destino apropriado. O backup manual cifrado
-  ainda precisa de teste após a aprovação e integração daquela branch.
+  revisados pelo técnico no destino apropriado. Para o backup manual
+  cifrado integrado à base estável, siga o [manual de backup](backup-manual.md).
 - Para ensaio dirigido, crie uma base nova e vazia `casa_retencao_teste` em
   PostgreSQL isolado, somente em loopback. Configure as variáveis de conexão
   para essa base e execute `./scripts/verificar.ps1 -Retencao -Interface`.

@@ -10,9 +10,9 @@ distribuição e backup. Registre o hash Git e a versão das ferramentas junto
 com qualquer distribuição entregue. A `feature/integracao-final` recebeu as
 correções de usabilidade no commit `03197d99940750db9086495e63d380bea2c40c08`
 por fast-forward a partir de `add761c92e5e39d4a7e6cefb3dad673cb561a311`.
-A matriz anterior continua em vigor. A proposta de ampliação do acesso
-operacional da Equipe Técnica está em
-`feature/correcoes-permissoes-equipe-tecnica` e depende de aprovação da ONG.
+Na branch local `feature/integracao-permissoes-equipe-tecnica`, a matriz
+ampliada da Equipe Técnica é uma decisão de projeto. A confirmação formal
+da ONG e a incorporação na versão estável continuam pendentes.
 
 ## Preparar e atualizar uma base
 

@@ -1,5 +1,33 @@
 # Registro de validação da entrega
 
+## Integração local das permissões ampliadas em 01/12/2026
+
+A branch local `feature/integracao-permissoes-equipe-tecnica` concilia
+`917908861bc20610b225eca23186caab3fb86eb0` com
+`ca2f858b749d518f48bef32811d996e11f4298af`. A matriz ampliada é decisão
+de projeto e aguarda confirmação formal da ONG.
+
+A edição pessoal de responsáveis compartilhados pela Equipe Técnica
+exige CPF reutilizável no fluxo familiar. CPFs de contas ou adolescentes
+continuam protegidos. `atualizarVinculo` mantém a operação restrita mesmo
+se o compartilhamento mudar antes de salvar. A comparação dos dados
+pessoais sob bloqueio ocorre antes de gravar parentesco ou contato
+principal. O ensaio preservou as verificações de atomicidade,
+concorrência e formulários com dados legados nulos ou vazios.
+
+| Verificação executada na integração | Resultado |
+| --- | --- |
+| Suíte principal JavaFX/JDBC em PostgreSQL 18.6 isolado | 308 verificações aprovadas com dados fictícios. |
+| Preparação e usabilidade | 78 verificações de preparação e 338 de usabilidade aprovadas. |
+| Saída de Relatórios | 172 verificações aprovadas por perfil (Administrador e Equipe Técnica), com JavaFX e monitor reais e JDBC simulado. |
+| Autorização sem sessão | As 48 operações protegidas e as chamadas dirigidas aos DAOs de responsáveis e relatórios foram negadas. |
+
+A suíte principal conferiu a geração, o salvamento, a prévia e a
+exportação do relatório completo para a Equipe Técnica, além da recusa
+de impressão sem sessão. A impressão nativa, a distribuição e o backup
+ficaram fora deste ensaio. Os resultados físicos anteriores permanecem
+registrados abaixo.
+
 ## Integração local da usabilidade em 28/11/2026
 
 A `feature/integracao-final` avançou por fast-forward de
@@ -23,13 +51,40 @@ As verificações com banco usaram PostgreSQL 18.6 isolado e dados fictícios.
 Os ensaios físicos do Windows documentados anteriormente ficaram fora desta
 rodada. A Equipe Técnica manteve o acesso operacional da matriz anterior,
 incluindo o relatório operacional e as restrições a dados protegidos, PIA,
-relatórios completos e gestão de contas. A proposta experimental continua
-em `feature/correcoes-permissoes-equipe-tecnica`, sujeita à aprovação da ONG.
+relatórios completos e gestão de contas. Naquela data, a proposta de ampliação
+estava em `feature/correcoes-permissoes-equipe-tecnica`.
 
 A revisão independente aprovou a usabilidade com uma ressalva não
 bloqueadora. A política aceita algumas senhas formadas somente por espaços
 Unicode. Nesta validação, a política aceitou uma entrada de 12 espaços
 inseparáveis U+00A0. O caso fica registrado como pendência.
+
+## Correção experimental de CPF compartilhado
+
+A branch `feature/correcoes-permissoes-equipe-tecnica` parte de `feda43a` e
+inclui a usabilidade corrigida por merge. Passaram 262 verificações gerais,
+78 de preparação, 338 de usabilidade, 172 de Relatórios para cada um dos
+perfis Administrador e Equipe Técnica e a negação das 48 operações sem sessão.
+A matriz permaneceu com 48 operações para o Administrador, 46 para a Equipe
+Técnica e 3 para o Educador.
+
+O ensaio de CPF compartilhou uma `Pessoa` fictícia entre adolescente,
+responsável e conta. Conferiu o salvamento pelo formulário com e-mail
+nulo, atualizações apenas do adolescente, bloqueio de mudanças mistas,
+permissão do Administrador, preservação do vínculo familiar e reversão após
+falha intermediária. Uma segunda conexão verificou que a criação de conta
+para o mesmo CPF precisa aguardar o bloqueio em `Pessoa`.
+Na comparação com `feda43a`, a versão anterior recusou a edição exclusiva
+da naturalidade e aceitava quebra de linha na validação final da senha. A
+linha corrigida salvou a naturalidade sem atualizar `Pessoa` e recusou a
+quebra de linha.
+
+O teste nativo desta linha gerou um PDF A4 de uma página pelo Microsoft
+Print to PDF com uma conta fictícia da Equipe Técnica. O texto e a numeração
+foram conferidos. Os ensaios nativos de `feda43a` incluem o Administrador,
+um PDF de uma página, outro de três páginas com os 105 itens e o bloqueio
+após revogação durante impressão e exportação. Esses ensaios anteriores
+foram preservados. Ainda não houve ensaio com impressão em papel.
 
 ## Correções de usabilidade
 

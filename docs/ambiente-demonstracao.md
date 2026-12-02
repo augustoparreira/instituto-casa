@@ -43,6 +43,19 @@ As credenciais ficam fora do Git. Use `PGPASSWORD` somente em processo local
 temporário ou um arquivo `pgpass` protegido. Não registre senhas no terminal,
 em capturas ou na documentação.
 
+## Demonstração da matriz ampliada
+
+Use `feature/integracao-permissoes-equipe-tecnica` para demonstrar a decisão
+de projeto com dados fictícios. A confirmação formal da ONG e a incorporação
+na versão estável continuam pendentes.
+
+Use contas de teste dos três perfis. O Administrador abre a administração de
+contas. A Equipe Técnica abre o cadastro completo, as fichas protegidas, a
+confirmação do PIA e os Relatórios. O Educador continua com o registro geral
+de frequência, sem vincular medida ou creditar horas. Para testar um CPF
+compartilhado, prepare um registro legado só no ambiente descartável e
+verifique a edição dos dados exclusivos do adolescente.
+
 ## Revalidação na versão integrada (27/11/2026)
 
 Em PostgreSQL 18.6 descartável, o arquivo inteiro completou a carga na base

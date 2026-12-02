@@ -152,6 +152,13 @@ public class CadastroAdolescenteController {
         cmbStatus.setValue(situacaoOriginal);
         lblSituacao.setText(situacaoOriginal==null ? "Não informada" : situacaoOriginal.getDescricao());
         boolean podeAlterarSituacao = pode(ADOLESCENTE_SITUACAO_ALTERAR);
+        if (podeAlterarSituacao && situacaoOriginal == StatusAdolescente.INATIVO && pode(RETENCAO_CONSULTAR)) {
+            var periodo = new DesligamentoInstitucionalDAO().consultar(cpf).ultimo();
+            if (periodo != null && periodo.vigente()) {
+                podeAlterarSituacao = false;
+                lblSituacao.setText("Inativo · registre o retorno no perfil para reativar");
+            }
+        }
         cmbStatus.setDisable(!podeAlterarSituacao);
         exibir(cmbStatus, podeAlterarSituacao);
         exibir(lblSituacao, !podeAlterarSituacao);
@@ -282,10 +289,9 @@ public class CadastroAdolescenteController {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/View/DetalhesAdolescenteView.fxml"));
             Parent root = loader.load();
             DetalhesAdolescenteController controller = loader.getController();
-            controller.carregarDados(dto);
-
             Stage stage = (Stage) ((Node) event.getSource()).getScene().getWindow();
             NavegacaoUtil.trocarRaiz(stage, root, "Instituto C.A.S.A. - Perfil de " + dto.getNome());
+            controller.carregarDados(dto);
         } catch (Exception e) {
             e.printStackTrace();
             voltarParaLista(event);

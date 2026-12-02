@@ -34,7 +34,7 @@ public class VerificacaoPreparacaoEntrega {
             try {
                 System.setProperty("casa.db.url",url+"?currentSchema="+schema);
                 try(Connection c=ConnectionFactory.getConnection(); Statement ddl=c.createStatement()) {
-                    for(String arquivo:List.of("src/test/resources/schema_original.sql","sql/ajustes_cadastro_frequencia.sql","sql/agenda.sql","sql/relatorios_acompanhamento.sql","sql/usuarios_seguranca.sql"))
+                    for(String arquivo:List.of("src/test/resources/schema_original.sql","sql/ajustes_cadastro_frequencia.sql","sql/agenda.sql","sql/relatorios_acompanhamento.sql","sql/usuarios_seguranca.sql","sql/desligamento_institucional.sql"))
                         ddl.execute(Files.readString(Path.of(arquivo)));
                     if (somenteUsabilidade) {
                         ddl.execute("INSERT INTO Pessoa(cpf,nome_completo,data_nascimento) VALUES(10000000001,'Adolescente fictício','2009-02-28')");

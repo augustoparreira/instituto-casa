@@ -180,12 +180,18 @@ migrações e o [backup manual](backup-manual.md) são procedimentos separados.
 
 ### Validação manual
 
-Use uma VM Windows x64 descartável com dados fictícios. Confira o assistente,
-o logotipo, os atalhos, a abertura sem terminal e sem elevação, a configuração
-inicial, o login e a proteção contra escrita nos binários por uma conta comum.
-Use duas versões crescentes para testar atualização, rollback após falha,
-bloqueio com o aplicativo aberto e recusa de downgrade. Teste desinstalação e
-reinstalação, conferindo a preservação do DPAPI, banco e backups.
+Em 02/12/2026, o responsável pelo projeto confirmou a instalação do MSI
+1.0.2, a abertura do aplicativo instalado, a configuração do PostgreSQL
+fictício pela interface, o teste de conexão e compatibilidade do esquema,
+o salvamento da configuração persistente e a reabertura do aplicativo.
+
+Continuam pendentes o ensaio em Windows limpo, a conferência visual do
+assistente, do logotipo e de cada atalho, o uso por conta comum sem elevação,
+a proteção contra escrita nos binários e o login institucional. Use duas
+versões crescentes em ambiente isolado para testar atualização, rollback
+após falha, bloqueio com o aplicativo aberto e recusa de downgrade. Teste
+também desinstalação e reinstalação e confira a preservação do DPAPI,
+do banco e dos backups.
 
 O MSI de ensaio está sem assinatura digital. Verifique seu SHA-256 por
 um canal confiável. O Windows pode mostrar publicador desconhecido ou

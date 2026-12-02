@@ -11,7 +11,6 @@ import java.sql.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Persiste responsáveis e gerencia seus vínculos e parentescos com os adolescentes por JDBC.
@@ -30,9 +29,19 @@ public class ResponsavelDAO {
     private boolean salvar(Responsavel r,long cpf,boolean edicao,boolean apenasVinculo) {
         exigir(FAMILIA_ALTERAR);
 
-        if(r.getCpf()==cpf || r.getCpf()<=0 || r.getNomeCompleto()==null || r.getNomeCompleto().isBlank() || r.getDataNascimento()==null)
+        var originais = r.getDadosOriginais();
+        var enviados = r.dadosPessoais();
+        long cpfResponsavel = enviados.cpf();
+        String parentesco = r.getParentesco();
+        boolean contatoPrincipal = r.isContatoPrincipal();
+        if (cpfResponsavel == cpf || cpfResponsavel <= 0 || enviados.nome() == null
+                || enviados.nome().isBlank() || enviados.nascimento() == null)
             throw new IllegalArgumentException("Confira os dados do responsável.");
-        ValidacaoFormulario.texto(r.getParentesco(),80,"Parentesco",true);
+        if (edicao && (originais == null ? !apenasVinculo : originais.cpf() != enviados.cpf()))
+            throw new IllegalArgumentException("Recarregue o perfil para editar o responsável.");
+        boolean alterouPessoa = originais != null && !originais.equals(enviados);
+        if (edicao && apenasVinculo && alterouPessoa) throw new AcessoNegadoException();
+        ValidacaoFormulario.texto(parentesco,80,"Parentesco",true);
         try(Connection c=ConnectionFactory.getConnection()) {
             if (edicao) c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
@@ -42,37 +51,41 @@ public class ResponsavelDAO {
                 }
                 if(edicao) {
                     try(PreparedStatement s=c.prepareStatement("SELECT 1 FROM Responsabiliza WHERE cpf_adolescente=? AND cpf_responsavel=? FOR UPDATE")) {
-                        s.setLong(1,cpf); s.setLong(2,r.getCpf());
+                        s.setLong(1,cpf); s.setLong(2,cpfResponsavel);
                         try(ResultSet rs=s.executeQuery()) {
                             if(!rs.next()) throw new IllegalArgumentException("O vínculo do responsável foi removido. Recarregue o perfil antes de editar.");
                         }
                     }
                 }
                 if (edicao) {
-                    if (!apenasVinculo && podeEditarDadosPessoais(c, r.getCpf())) {
+                    if (!apenasVinculo && alterouPessoa) {
+                        if (!podeEditarDadosPessoais(c, cpfResponsavel)) throw new AcessoNegadoException();
+                        if (!originais.equals(lerPessoaBloqueada(c, cpfResponsavel)))
+                            throw new IllegalArgumentException(
+                                    "Os dados pessoais do responsável mudaram. Recarregue o perfil antes de tentar novamente.");
                         try (PreparedStatement s=c.prepareStatement("UPDATE Pessoa SET nome_completo=?,data_nascimento=?,contato=?,email=? WHERE cpf=?")) {
-                            preencherPessoa(s,r,ContatoPessoaDAO.validar(c,r.getCpf(),r.getContato(),true,false));
+                            preencherPessoa(s,enviados,ContatoPessoaDAO.validar(c,cpfResponsavel,enviados.contato(),true,false));
                             s.executeUpdate();
                         }
                     } else {
-                        exigirDadosPessoaisInalterados(c, r);
+                        if (!enviados.equals(lerPessoaBloqueada(c, cpfResponsavel))) throw new AcessoNegadoException();
                     }
-                } else if (!bloquearResponsavelReutilizavel(c,r.getCpf())) {
-                    String contato = ContatoPessoaDAO.validar(c,r.getCpf(),r.getContato(),false,false);
+                } else if (!bloquearResponsavelReutilizavel(c,cpfResponsavel)) {
+                    String contato = ContatoPessoaDAO.validar(c,cpfResponsavel,enviados.contato(),false,false);
                     int inseridas;
                     try (PreparedStatement s=c.prepareStatement("INSERT INTO Pessoa(nome_completo,data_nascimento,contato,email,cpf) VALUES(?,?,?,?,?) ON CONFLICT(cpf) DO NOTHING")) {
-                        preencherPessoa(s,r,contato);
+                        preencherPessoa(s,enviados,contato);
                         inseridas=s.executeUpdate();
                     }
-                    if (inseridas==0 && !bloquearResponsavelReutilizavel(c,r.getCpf()))
+                    if (inseridas==0 && !bloquearResponsavelReutilizavel(c,cpfResponsavel))
                         throw new IllegalArgumentException("CPF já utilizado em outro tipo de cadastro.");
                 }
                 try(PreparedStatement s=c.prepareStatement("INSERT INTO Responsavel(cpf_responsavel,parentesco,contato_principal) VALUES(?,?,?) ON CONFLICT(cpf_responsavel) DO NOTHING")) {
-                    s.setLong(1,r.getCpf()); s.setString(2,r.getParentesco()); s.setBoolean(3,r.isContatoPrincipal()); s.executeUpdate();
+                    s.setLong(1,cpfResponsavel); s.setString(2,parentesco); s.setBoolean(3,contatoPrincipal); s.executeUpdate();
                 }
-                if(r.isContatoPrincipal()) try(PreparedStatement s=c.prepareStatement("UPDATE Responsabiliza SET principal=false WHERE cpf_adolescente=?")) { s.setLong(1,cpf); s.executeUpdate(); }
+                if(contatoPrincipal) try(PreparedStatement s=c.prepareStatement("UPDATE Responsabiliza SET principal=false WHERE cpf_adolescente=?")) { s.setLong(1,cpf); s.executeUpdate(); }
                 try(PreparedStatement s=c.prepareStatement("INSERT INTO Responsabiliza(cpf_adolescente,cpf_responsavel,parentesco_vinculo,principal) VALUES(?,?,?,?) ON CONFLICT(cpf_responsavel,cpf_adolescente) DO UPDATE SET parentesco_vinculo=excluded.parentesco_vinculo,principal=excluded.principal")) {
-                    s.setLong(1,cpf); s.setLong(2,r.getCpf()); s.setString(3,r.getParentesco()); s.setBoolean(4,r.isContatoPrincipal()); s.executeUpdate();
+                    s.setLong(1,cpf); s.setLong(2,cpfResponsavel); s.setString(3,parentesco); s.setBoolean(4,contatoPrincipal); s.executeUpdate();
                 }
                 c.commit(); return true;
             } catch(SQLException|RuntimeException e) { c.rollback(); throw e; }
@@ -82,15 +95,15 @@ public class ResponsavelDAO {
             + "AND NOT EXISTS (SELECT 1 FROM Adolescente WHERE cpf_adolescente=p.cpf) "
             + "AND NOT EXISTS (SELECT 1 FROM EquipeTecnica WHERE cpf_equipe=p.cpf)";
 
-    private void preencherPessoa(PreparedStatement s,Responsavel r,String contato) throws SQLException {
-        ValidacaoFormulario.texto(r.getNomeCompleto(),80,"Nome",true);
-        ValidacaoFormulario.texto(r.getEmail(),90,"E-mail",false);
+    private void preencherPessoa(PreparedStatement s,Responsavel.DadosPessoais r,String contato) throws SQLException {
+        ValidacaoFormulario.texto(r.nome(),80,"Nome",true);
+        ValidacaoFormulario.texto(r.email(),90,"E-mail",false);
         ValidacaoFormulario.texto(contato,30,"Telefone",false);
-        s.setString(1,r.getNomeCompleto());
-        s.setObject(2,r.getDataNascimento());
+        s.setString(1,r.nome());
+        s.setObject(2,r.nascimento());
         s.setString(3,contato);
-        s.setString(4,r.getEmail());
-        s.setLong(5,r.getCpf());
+        s.setString(4,r.email());
+        s.setLong(5,r.cpf());
     }
 
     boolean bloquearResponsavelReutilizavel(Connection c,long cpf) throws SQLException {
@@ -116,20 +129,19 @@ public class ResponsavelDAO {
         }
     }
 
-    private void exigirDadosPessoaisInalterados(Connection c, Responsavel responsavel) throws SQLException {
+    private Responsavel.DadosPessoais lerPessoaBloqueada(Connection c, long cpf) throws SQLException {
         try (PreparedStatement s = c.prepareStatement(
                 "SELECT nome_completo,data_nascimento,contato,email FROM Pessoa WHERE cpf=? FOR UPDATE")) {
-            s.setLong(1, responsavel.getCpf());
+            s.setLong(1, cpf);
             try (ResultSet atual = s.executeQuery()) {
-                if (!atual.next()
-                        || !Objects.equals(responsavel.getNomeCompleto(), atual.getString("nome_completo"))
-                        || !Objects.equals(responsavel.getDataNascimento(), atual.getObject("data_nascimento", LocalDate.class))
-                        || !Objects.equals(responsavel.getContato(), atual.getString("contato"))
-                        || !Objects.equals(responsavel.getEmail(), atual.getString("email"))) {
-                    throw new AcessoNegadoException();
-                }
+                return atual.next() ? lerPessoa(atual, cpf) : null;
             }
         }
+    }
+
+    private Responsavel.DadosPessoais lerPessoa(ResultSet linha, long cpf) throws SQLException {
+        return new Responsavel.DadosPessoais(cpf, linha.getString("nome_completo"),
+                linha.getObject("data_nascimento", LocalDate.class), linha.getString("contato"), linha.getString("email"));
     }
 
     public boolean podeEditarDadosPessoais(long cpf) {
@@ -180,13 +192,7 @@ public class ResponsavelDAO {
 
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
-                    Responsavel resp = new Responsavel();
-
-                    resp.setCpf(rs.getLong("cpf"));
-                    resp.setNomeCompleto(rs.getString("nome_completo"));
-                    resp.setDataNascimento(rs.getDate("data_nascimento").toLocalDate());
-                    resp.setContato(rs.getString("contato"));
-                    resp.setEmail(rs.getString("email"));
+                    Responsavel resp = new Responsavel(lerPessoa(rs, rs.getLong("cpf")));
 
                     resp.setParentesco(rs.getString("parentesco"));
                     resp.setContatoPrincipal(rs.getBoolean("contato_principal"));

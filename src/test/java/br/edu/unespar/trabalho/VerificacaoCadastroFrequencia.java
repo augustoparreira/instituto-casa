@@ -167,13 +167,14 @@ public class VerificacaoCadastroFrequencia {
                 ResponsavelDAO rdao=new ResponsavelDAO(); rdao.inserir(r,CPF);
                 adao.salvarCadastro(outro,social,saude,estudo,false); r.setParentesco("Tia"); rdao.inserir(r,CPF+1);
                 verifica(rdao.listarResponsaveis(CPF).getFirst().getParentesco().equals("Mãe") && rdao.listarResponsaveis(CPF+1).getFirst().getParentesco().equals("Tia"),"responsável reutilizado com parentescos independentes");
-                r.setContato("(43) 99999-0000"); rdao.atualizar(r,CPF+1);
-                verifica(rdao.buscarPessoa(r.getCpf()).getContato().equals(r.getContato()),"edição de responsável");
+                var responsavelEmEdicao = rdao.listarResponsaveis(CPF+1).getFirst();
+                responsavelEmEdicao.setContato("(43) 99999-0000"); rdao.atualizar(responsavelEmEdicao,CPF+1);
+                verifica(rdao.buscarPessoa(r.getCpf()).getContato().equals(responsavelEmEdicao.getContato()),"edição de responsável");
                 rdao.desvincular(CPF+1,r.getCpf()); verifica(rdao.listarResponsaveis(CPF).size()==1,"desvincular não apaga responsável do outro adolescente");
-                r.setNomeCompleto("Alteração de formulário antigo");
-                rejeita(IllegalArgumentException.class,()->rdao.atualizar(r,CPF+1),"edição antiga não recria vínculo removido");
+                responsavelEmEdicao.setNomeCompleto("Alteração de formulário antigo");
+                rejeita(IllegalArgumentException.class,()->rdao.atualizar(responsavelEmEdicao,CPF+1),"edição antiga não recria vínculo removido");
                 verifica(rdao.listarResponsaveis(CPF+1).isEmpty()
-                        && !rdao.buscarPessoa(r.getCpf()).getNomeCompleto().equals(r.getNomeCompleto()),
+                        && !rdao.buscarPessoa(r.getCpf()).getNomeCompleto().equals(responsavelEmEdicao.getNomeCompleto()),
                         "vínculo removido e dados pessoais preservados após edição rejeitada");
                 Adolescente inexistente=adolescente(r.getCpf());
                 rejeita(IllegalArgumentException.class,()->adao.salvarCadastro(inexistente,social,saude,estudo,true),
@@ -310,16 +311,18 @@ public class VerificacaoCadastroFrequencia {
             contato.setCpf(99999999910L); contato.setNomeCompleto("Contato de teste");
             contato.setDataNascimento(LocalDate.of(1980,1,1)); contato.setParentesco("Tia");
             responsaveis.inserir(contato,novo.getCpf());
-            contato.setContato("43999991234"); responsaveis.atualizar(contato,novo.getCpf());
+            var exclusivo = responsaveis.listarResponsaveis(novo.getCpf()).getFirst();
+            exclusivo.setContato("43999991234"); responsaveis.atualizar(exclusivo,novo.getCpf());
             verifica(responsaveis.listarResponsaveis(novo.getCpf()).getFirst().getContato().equals("43999991234"),
                     "Equipe Técnica cadastra e edita contato exclusivo");
             responsaveis.inserir(contato,CPF);
-            contato.setContato("43999990001"); contato.setParentesco("Avó");
-            rejeita(SecurityException.class,()->responsaveis.atualizarVinculo(contato,novo.getCpf()),
+            var compartilhado = responsaveis.listarResponsaveis(novo.getCpf()).getFirst();
+            compartilhado.setContato("43999990001"); compartilhado.setParentesco("Avó");
+            rejeita(SecurityException.class,()->responsaveis.atualizarVinculo(compartilhado,novo.getCpf()),
                     "modo só vínculo recusa pedido misto mesmo para responsável compartilhado editável");
             verifica(responsaveis.listarResponsaveis(novo.getCpf()).getFirst().getParentesco().equals("Tia"),
                     "recusa preserva o parentesco do vínculo compartilhado");
-            responsaveis.atualizar(contato,novo.getCpf());
+            responsaveis.atualizar(compartilhado,novo.getCpf());
             verifica(responsaveis.listarResponsaveis(CPF).stream().filter(r->r.getCpf()==contato.getCpf()).findFirst()
                     .orElseThrow().getContato().equals("43999990001")
                     && responsaveis.listarResponsaveis(novo.getCpf()).getFirst().getParentesco().equals("Avó"),

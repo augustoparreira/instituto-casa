@@ -919,6 +919,9 @@ public class DetalhesAdolescenteController {
         ValidacaoFormulario.limitarTexto(txtNome,80,"Nome");
         ValidacaoFormulario.limitarTexto(txtEmail,90,"E-mail");
         ValidacaoFormulario.limitarTexto(txtParentesco,80,"Parentesco");
+        String nomeInicial = txtNome.getText().trim();
+        String contatoInicial = nuloSeVazio(txtContato.getText());
+        String emailInicial = nuloSeVazio(txtEmail.getText());
         boolean salvar = exibirFormulario(dialogo, grade, erro, () -> {
             try { dpNascimento.commitValue(); }
             catch(java.time.DateTimeException invalida) { return DatasFormulario.DATA_INVALIDA; }
@@ -932,10 +935,12 @@ public class DetalhesAdolescenteController {
             if (dpNascimento.getValue() == null || !dpNascimento.getValue().isBefore(LocalDate.now()))
                 return "Informe uma data de nascimento válida.";
             if (!txtContato.isDisabled() && !txtContato.getText().isBlank()
+                    && (existente == null || !Objects.equals(contatoInicial, nuloSeVazio(txtContato.getText())))
                     && !MascarasFormulario.telefoneValidoOuExistente(
                             txtContato.getText(), existente==null ? null : existente.getContato()))
                 return MascarasFormulario.TELEFONE_INVALIDO;
-            if (!txtEmail.isDisabled()) {
+            if (!txtEmail.isDisabled()
+                    && (existente == null || !Objects.equals(emailInicial, nuloSeVazio(txtEmail.getText())))) {
                 try { ValidacaoFormulario.email(txtEmail.getText(), existente==null ? null : existente.getEmail()); }
                 catch (IllegalArgumentException e) { return e.getMessage(); }
             }
@@ -944,18 +949,23 @@ public class DetalhesAdolescenteController {
         if (!salvar) return;
 
         try {
-            Responsavel r = new Responsavel();
+            Responsavel r = existente == null ? new Responsavel() : new Responsavel(existente.getDadosOriginais());
             r.setCpf(Long.parseLong(Formatadores.soDigitos(txtCpf.getText())));
-            r.setNomeCompleto(apenasVinculo ? existente.getNomeCompleto() : txtNome.getText().trim());
-            r.setDataNascimento(apenasVinculo ? existente.getDataNascimento() : dpNascimento.getValue());
-            r.setContato(apenasVinculo ? existente.getContato() : nuloSeVazio(txtContato.getText()));
-            r.setEmail(apenasVinculo ? existente.getEmail() : nuloSeVazio(txtEmail.getText()));
+            if (!apenasVinculo) {
+                String nome = txtNome.getText().trim();
+                String contato = nuloSeVazio(txtContato.getText());
+                String email = nuloSeVazio(txtEmail.getText());
+                if (existente == null || !nomeInicial.equals(nome)) r.setNomeCompleto(nome);
+                if (existente == null || !Objects.equals(contatoInicial, contato)) r.setContato(contato);
+                if (existente == null || !Objects.equals(emailInicial, email)) r.setEmail(email);
+                r.setDataNascimento(dpNascimento.getValue());
+            }
             r.setParentesco(txtParentesco.getText().trim());
             r.setContatoPrincipal(chkPrincipal.isSelected());
 
             boolean salvo;
             if (existente == null) salvo = responsavelDAO.inserir(r, cpfAtual);
-            else if (apenasVinculo) salvo = responsavelDAO.atualizarVinculo(r, cpfAtual);
+            else if (r.getDadosOriginais().equals(r.dadosPessoais())) salvo = responsavelDAO.atualizarVinculo(r, cpfAtual);
             else salvo = responsavelDAO.atualizar(r, cpfAtual);
             if (salvo) {
                 carregarAbaFamilia();

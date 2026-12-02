@@ -1,9 +1,11 @@
 package br.edu.unespar.trabalho;
 
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.stage.Stage;
 
 public class Main extends Application {
@@ -22,9 +24,15 @@ public class Main extends Application {
             br.edu.unespar.trabalho.util.SegurancaInterface.iniciarMonitor(primaryStage);
 
         } catch (Exception e) {
-            e.printStackTrace();
+            System.err.println("Falha ao abrir a interface (" + e.getClass().getSimpleName() + ").");
+            var alerta = new Alert(Alert.AlertType.ERROR);
+            alerta.setTitle("Instituto C.A.S.A.");
+            alerta.setHeaderText("Não foi possível abrir o aplicativo.");
+            alerta.setContentText("Confira se a pasta da distribuição está completa e procure o responsável técnico.");
+            alerta.showAndWait();
+            Platform.exit();
         }
-    } // <- Faltava fechar o método start aqui
+    }
 
     public static void main(String[] args) {
         launch(args);

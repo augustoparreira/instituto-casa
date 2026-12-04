@@ -109,6 +109,9 @@ public final class SegurancaInterface {
 
     public static void aplicar(Parent raiz) {
         var usuario = Sessao.getUsuarioLogado();
+        if (raiz.lookup("#avatar-usuario") instanceof AvatarIniciais avatar) {
+            avatar.setNome(usuario == null ? null : usuario.getNomeCompleto());
+        }
         aplicarNo(raiz,usuario);
     }
 

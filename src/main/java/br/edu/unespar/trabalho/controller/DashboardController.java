@@ -9,6 +9,7 @@ import br.edu.unespar.trabalho.dao.EventoAgendaDAO;
 import br.edu.unespar.trabalho.model.StatusAdolescente;
 import br.edu.unespar.trabalho.util.NavegacaoUtil;
 import br.edu.unespar.trabalho.util.ListaAdolescentesPainel;
+import br.edu.unespar.trabalho.util.AvatarIniciais;
 import javafx.css.PseudoClass;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
@@ -21,10 +22,7 @@ import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
 
 import java.time.LocalDate;
@@ -97,11 +95,8 @@ public class DashboardController {
             row.setUserData(jovem);
             row.setOnMouseClicked(this::clicarAdolescentePainel);
 
-            StackPane avatar = new StackPane();
-            Circle circle = new Circle(18, Color.web("#e8f3ee"));
-            Label initials = new Label(getIniciais(jovem.getNome()));
-            initials.setStyle("-fx-text-fill: #19523e; -fx-font-weight: bold; -fx-font-size: 12px;");
-            avatar.getChildren().addAll(circle, initials);
+            AvatarIniciais avatar = new AvatarIniciais();
+            avatar.setNome(jovem.getNome());
 
             VBox infoBox = new VBox(4);
             infoBox.setMinWidth(0);
@@ -243,13 +238,6 @@ public class DashboardController {
             Stage stage=(Stage)vboxAgenda.getScene().getWindow();
             NavegacaoUtil.trocarRaiz(stage,root,"Agenda institucional");
         } catch(Exception e) { e.printStackTrace(); }
-    }
-
-    private String getIniciais(String nomeCompleto) {
-        if (nomeCompleto == null || nomeCompleto.trim().isEmpty()) return "N/A";
-        String[] partes = nomeCompleto.trim().split("\\s+");
-        if (partes.length == 1) return partes[0].substring(0, Math.min(2, partes[0].length())).toUpperCase();
-        return (partes[0].substring(0, 1) + partes[1].substring(0, 1)).toUpperCase();
     }
 
     public void inicializarDados(String nome, String cargo) {

@@ -63,8 +63,9 @@ public class Formatadores {
     public static String iniciais(String nome) {
         if (nome == null || nome.isBlank()) return "?";
         String[] partes = nome.trim().split("\\s+");
-        String a = partes[0].substring(0, 1);
-        String b = partes.length > 1 ? partes[partes.length - 1].substring(0, 1) : "";
-        return (a + b).toUpperCase(PT_BR);
+        if (partes.length == 1) {
+            return partes[0].substring(0, Math.min(2, partes[0].length())).toUpperCase(PT_BR);
+        }
+        return (partes[0].substring(0, 1) + partes[1].substring(0, 1)).toUpperCase(PT_BR);
     }
 }

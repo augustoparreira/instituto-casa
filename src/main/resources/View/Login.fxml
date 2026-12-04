@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.geometry.Insets?>
+<?import javafx.geometry.Rectangle2D?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.layout.Region?>
+<?import javafx.scene.shape.Circle?>
 
 <HBox prefHeight="600.0" prefWidth="1000.0" stylesheets="@login-style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="br.edu.unespar.trabalho.controller.LoginController">
 
@@ -16,7 +20,15 @@
         <padding>
             <Insets bottom="40.0" left="60.0" right="60.0" top="40.0" />
         </padding>
-        <Label text="INSTITUTO&#10;C.A.S.A." styleClass="text-logo" />
+        <HBox alignment="CENTER_LEFT" spacing="22.0">
+            <ImageView id="logo-institucional-login" fitWidth="128.0" fitHeight="128.0"
+                       preserveRatio="true" smooth="true" mouseTransparent="true">
+                <image><Image url="@logo-casa-login.jpeg" /></image>
+                <viewport><Rectangle2D minX="0.0" minY="161.0" width="413.0" height="413.0" /></viewport>
+                <clip><Circle centerX="64.0" centerY="64.0" radius="64.0" /></clip>
+            </ImageView>
+            <Label text="INSTITUTO&#10;C.A.S.A." styleClass="text-logo" />
+        </HBox>
         <Region VBox.vgrow="ALWAYS" />
         <VBox spacing="5.0">
             <Label text="Apoio social" styleClass="text-title-left" />

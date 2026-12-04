@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-<?import javafx.scene.shape.Circle?>
+<?import br.edu.unespar.trabalho.util.AvatarIniciais?>
 <?import javafx.geometry.Insets?>
 <BorderPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="br.edu.unespar.trabalho.controller.FrequenciaController" prefWidth="1200" prefHeight="700" stylesheets="@adolescentes-style.css">
     <left>
@@ -24,7 +24,7 @@
 
             <VBox spacing="15.0" styleClass="user-box">
                 <HBox spacing="12.0" alignment="CENTER_LEFT">
-                    <Circle radius="18.0" styleClass="user-avatar" />
+                    <AvatarIniciais id="avatar-usuario" />
                     <VBox spacing="2.0">
                         <Label text="Usuário Logado" styleClass="user-name" />
                         <Label text="Sessão Ativa" styleClass="user-role" />

@@ -2,6 +2,7 @@ package br.edu.unespar.trabalho.model;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -10,6 +11,7 @@ import java.util.stream.Collectors;
 public class FrequenciaMensalDTO {
     /** Datas com falta injustificada no mês a partir das quais a situação é "Irregular" (e o adolescente entra em descumprimento). */
     public static final int LIMITE_FALTAS_INJUSTIFICADAS = 2;
+    public static final int INTERVALO_VIRADA_DIAS = 15;
     private final Adolescente adolescente;
     private final List<MedidaSocioeducativa> medidasDoMes;
     private final Map<LocalDate,List<Frequencia>> frequenciasPorDia;
@@ -17,6 +19,7 @@ public class FrequenciaMensalDTO {
     private final YearMonth mes;
     private final LocalDate referencia;
     private final long faltasInjustificadas;
+    private final boolean irregularNaVirada;
     private final long semVinculo;
     private final boolean piaEnviado;
 
@@ -34,8 +37,22 @@ public class FrequenciaMensalDTO {
                 .collect(Collectors.groupingBy(Frequencia::getIdMedida, Collectors.summingInt(Frequencia::getHorasContabilizadas)));
         faltasInjustificadas = frequenciasPorDia.values().stream().filter(dia -> dia.stream()
                 .anyMatch(registro -> registro.getStatusPresenca()==StatusPresenca.FALTA_INJUSTIFICADA)).count();
+        irregularNaVirada = temFaltasNaVirada(f, inicio, fim);
         semVinculo = frequenciasPorDia.values().stream().flatMap(List::stream)
                 .filter(registro -> registro.getIdMedida()==null && registro.getHorasContabilizadas()>0).count();
+    }
+
+    private static boolean temFaltasNaVirada(List<Frequencia> registros, LocalDate inicio, LocalDate fim) {
+        var faltas = registros.stream()
+                .filter(f -> f.getStatusPresenca() == StatusPresenca.FALTA_INJUSTIFICADA)
+                .map(Frequencia::getDataPresenca).distinct().sorted().toList();
+        for (int i = 1; i < faltas.size(); i++) {
+            LocalDate anterior = faltas.get(i - 1), atual = faltas.get(i);
+            if (atual.isBefore(inicio) || anterior.isAfter(fim)) continue;
+            if (!YearMonth.from(anterior).equals(YearMonth.from(atual))
+                    && ChronoUnit.DAYS.between(anterior, atual) <= INTERVALO_VIRADA_DIAS) return true;
+        }
+        return false;
     }
     public Adolescente getAdolescente() { return adolescente; }
     public boolean isPiaEnviado() { return piaEnviado; }
@@ -47,7 +64,9 @@ public class FrequenciaMensalDTO {
         }).distinct().sorted().collect(Collectors.joining("/"));
     }
     public long getFaltasInjustificadas() { return faltasInjustificadas; }
-    public String getSituacao() { return getFaltasInjustificadas()>=LIMITE_FALTAS_INJUSTIFICADAS ? "Irregular" : "Regular"; }
+    public String getSituacao() {
+        return irregularNaVirada || faltasInjustificadas >= LIMITE_FALTAS_INJUSTIFICADAS ? "Irregular" : "Regular";
+    }
     public String getMse() { return getMedidasDoMes().stream().map(m->m.getTipoMedida().getCodigo()).distinct().sorted().collect(Collectors.joining("/")); }
     public String getMeses() {
         return getMedidasDoMes().stream().filter(MedidaSocioeducativa::isLA).map(m->m.getMesesCorridos(m.getDataFim()!=null && m.getDataFim().isBefore(referencia)?m.getDataFim():referencia)+"/"+m.getDuracaoMeses()).collect(Collectors.joining("; "));

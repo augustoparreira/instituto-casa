@@ -14,8 +14,10 @@ import java.util.stream.Collectors;
 public class FrequenciaMensalDAO {
     public List<FrequenciaMensalDTO> listar(YearMonth mes) {
         exigir(FREQUENCIA_CONSULTAR);
+        var fimConsulta = mes.atEndOfMonth().plusDays(FrequenciaMensalDTO.INTERVALO_VIRADA_DIAS);
         if (!pode(MEDIDA_CONSULTAR)) {
-            var registros = new FrequenciaDAO().listar(0, mes.atDay(1), mes.atEndOfMonth()).stream()
+            var inicioConsulta = mes.atDay(1).minusDays(FrequenciaMensalDTO.INTERVALO_VIRADA_DIAS);
+            var registros = new FrequenciaDAO().listar(0, inicioConsulta, fimConsulta).stream()
                     .collect(Collectors.groupingBy(Frequencia::getCpfAdolescente));
             return listarParticipantes().stream()
                     .map(a -> new FrequenciaMensalDTO(a, List.of(), registros.getOrDefault(a.getCpf(), List.of()), mes, false))
@@ -23,7 +25,7 @@ public class FrequenciaMensalDAO {
         }
         var adolescentes=new AdolescenteDAO().listarCadastros();
         var medidas=new MedidaSocioeducativaDAO().listarParaFrequencia(0).stream().collect(Collectors.groupingBy(MedidaSocioeducativa::getCpfAdolescente));
-        var frequencias=new FrequenciaDAO().listar(0,LocalDate.of(1900,1,1),mes.atEndOfMonth()).stream().collect(Collectors.groupingBy(Frequencia::getCpfAdolescente));
+        var frequencias=new FrequenciaDAO().listar(0,LocalDate.of(1900,1,1),fimConsulta).stream().collect(Collectors.groupingBy(Frequencia::getCpfAdolescente));
         List<FrequenciaMensalDTO> lista=new ArrayList<>();
         for(Adolescente a:adolescentes) lista.add(new FrequenciaMensalDTO(a,medidas.getOrDefault(a.getCpf(),List.of()),frequencias.getOrDefault(a.getCpf(),List.of()),mes,a.isPiaEnviado()));
         return lista;

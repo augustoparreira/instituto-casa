@@ -60,6 +60,7 @@
                 <targetPath>backup</targetPath>
                 <includes>
                     <include>backup-manual.ps1</include>
+                    <include>backup-postgresql.ps1</include>
                     <include>backup-comum/Execucao.ps1</include>
                     <include>backup-comum/Criptografia.ps1</include>
                     <include>backup-comum/ArmazenamentoLocal.ps1</include>

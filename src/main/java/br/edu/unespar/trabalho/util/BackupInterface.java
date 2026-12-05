@@ -16,7 +16,8 @@ import java.nio.file.Path;
 import java.util.List;
 
 final class BackupInterface {
-    private static final List<String> ARQUIVOS = List.of("backup-manual.ps1", "backup-comum/Execucao.ps1",
+    private static final List<String> ARQUIVOS = List.of("backup-manual.ps1", "backup-postgresql.ps1",
+            "backup-comum/Execucao.ps1",
             "backup-comum/Criptografia.ps1", "backup-comum/ArmazenamentoLocal.ps1");
     private static boolean executando;
 

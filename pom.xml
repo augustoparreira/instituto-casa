@@ -53,6 +53,19 @@
 
     <build>
         <directory>${casa.buildDir}</directory>
+        <resources>
+            <resource><directory>src/main/resources</directory></resource>
+            <resource>
+                <directory>scripts</directory>
+                <targetPath>backup</targetPath>
+                <includes>
+                    <include>backup-manual.ps1</include>
+                    <include>backup-comum/Execucao.ps1</include>
+                    <include>backup-comum/Criptografia.ps1</include>
+                    <include>backup-comum/ArmazenamentoLocal.ps1</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <artifactId>maven-resources-plugin</artifactId>

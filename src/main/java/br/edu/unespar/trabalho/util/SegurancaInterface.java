@@ -131,6 +131,16 @@ public final class SegurancaInterface {
                 senha.setOnAction(evento -> trocarMinhaSenha((Stage) botao.getScene().getWindow()));
                 menu.getChildren().add(menu.getChildren().indexOf(botao), senha);
             }
+            if (usuario != null && usuario.getPerfil() == br.edu.unespar.trabalho.model.NivelAcesso.ADMINISTRADOR
+                    && botao.getStyleClass().contains("logout-button") && "Sair do sistema".equals(botao.getText())
+                    && botao.getParent() instanceof VBox menu && menu.lookup("#backup-manual") == null) {
+                Button backup = new Button("Backup");
+                backup.setId("backup-manual");
+                backup.getStyleClass().add("nav-button");
+                backup.setMaxWidth(Double.MAX_VALUE);
+                backup.setOnAction(evento -> BackupInterface.abrir(botao.getScene().getWindow()));
+                menu.getChildren().add(menu.getChildren().indexOf(botao), backup);
+            }
             Operacao operacao=switch(botao.getText()) {
                 case "Equipe Técnica" -> Operacao.USUARIO_GERENCIAR;
                 case "Painel" -> Operacao.PAINEL_CONSULTAR;

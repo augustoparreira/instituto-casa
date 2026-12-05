@@ -52,8 +52,14 @@ public class EquipeTecnicaController {
     @FXML public void filtrarMembros() {
         AutorizacaoService.exigir(EQUIPE_CONSULTAR);
         String termo=txtPesquisa.getText()==null?"":txtPesquisa.getText().trim().toLowerCase(Locale.ROOT);
-        var resultado=membros.stream().filter(m -> (m.getNomeCompleto()+" "+m.getCargoFuncao()+" "+m.getLogin())
-                .toLowerCase(Locale.ROOT).contains(termo) && m.getCargoFuncao().toLowerCase(Locale.ROOT).contains(cargo)).toList();
+        String termoTextual=PesquisaTextual.normalizar(termo);
+        String cargoTextual=PesquisaTextual.normalizar(cargo);
+        var resultado=membros.stream().filter(m -> {
+            String nomeECargo=m.getNomeCompleto()+" "+m.getCargoFuncao();
+            return (PesquisaTextual.normalizar(nomeECargo).contains(termoTextual)
+                    || (nomeECargo+" "+m.getLogin()).toLowerCase(Locale.ROOT).contains(termo))
+                    && PesquisaTextual.normalizar(m.getCargoFuncao()).contains(cargoTextual);
+        }).toList();
         listMembros.setItems(FXCollections.observableArrayList(resultado)); lblTotalRegistros.setText(resultado.size()+" profissional(is)");
     }
     private void filtrarCargo(String valor,Button ativo) {

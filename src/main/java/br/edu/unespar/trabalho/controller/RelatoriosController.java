@@ -137,9 +137,9 @@ public class RelatoriosController {
     }
     private void atualizarLista() { salvos=dao.listar(); filtrar(); }
     private void filtrar() {
-        String termo=txtPesquisa.getText().trim().toLowerCase(Locale.ROOT);
+        String termo=PesquisaTextual.normalizar(txtPesquisa.getText().trim());
         carregando=true;
-        listRelatorios.setItems(FXCollections.observableArrayList(salvos.stream().filter(r->r.toString().toLowerCase(Locale.ROOT).contains(termo)).toList()));
+        listRelatorios.setItems(FXCollections.observableArrayList(salvos.stream().filter(r->PesquisaTextual.normalizar(r.toString()).contains(termo)).toList()));
         carregando=false;
     }
     @FXML public void gerarNovoRelatorio() {

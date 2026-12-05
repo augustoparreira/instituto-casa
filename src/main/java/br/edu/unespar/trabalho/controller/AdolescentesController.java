@@ -9,6 +9,7 @@ import br.edu.unespar.trabalho.model.DesligamentoInstitucional;
 import br.edu.unespar.trabalho.util.ApresentacaoAcesso;
 import br.edu.unespar.trabalho.util.ConsultaInterface;
 import br.edu.unespar.trabalho.util.NavegacaoUtil;
+import br.edu.unespar.trabalho.util.PesquisaTextual;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -152,14 +153,15 @@ public class AdolescentesController {
 
     @FXML
     public void filtrarAdolescentes() {
-        String termo = txtPesquisa.getText().toLowerCase();
+        String termo = txtPesquisa.getText();
+        String termoTextual = PesquisaTextual.normalizar(termo);
 
         listaFiltrada.setPredicate(jovem -> {
             boolean combinaTexto = termo.isEmpty() ||
-                    jovem.getNome().toLowerCase().contains(termo) ||
+                    PesquisaTextual.normalizar(jovem.getNome()).contains(termoTextual) ||
                     jovem.getCpf().contains(termo) ||
                     (termo.matches("[0-9]+") && jovem.getCpf().replaceAll("\\D", "").contains(termo)) ||
-                    jovem.getBairro().toLowerCase().contains(termo);
+                    PesquisaTextual.normalizar(jovem.getBairro()).contains(termoTextual);
 
             boolean combinaTipo = filtroTipoAtual.equals("Todos") || jovem.getMedida().contains(filtroTipoAtual);
             boolean combinaStatus = filtroStatusAtual.equals("Todos") || jovem.getStatus().equalsIgnoreCase(filtroStatusAtual);

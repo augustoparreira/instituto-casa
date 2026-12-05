@@ -7,6 +7,7 @@ import br.edu.unespar.trabalho.dao.FrequenciaDAO;
 import br.edu.unespar.trabalho.util.ApresentacaoAcesso;
 import br.edu.unespar.trabalho.model.*;
 import br.edu.unespar.trabalho.util.NavegacaoUtil;
+import br.edu.unespar.trabalho.util.PesquisaTextual;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.event.ActionEvent;
@@ -84,12 +85,13 @@ public class FrequenciaController {
     }
 
     private void filtrar() {
-        String termo=txtPesquisa.getText().trim().toLowerCase();
+        String termo=txtPesquisa.getText().trim();
+        String termoTextual=PesquisaTextual.normalizar(termo);
         boolean cpfCompleto=pode(ADOLESCENTE_CONSULTAR);
         txtPesquisa.setPromptText(cpfCompleto ? "Nome ou CPF" : "Nome ou final do CPF");
         var resultado=linhas.stream().filter(l->chkInativos.isSelected() || l.getAdolescente().getStatus()!=StatusAdolescente.INATIVO
                         || java.util.stream.IntStream.rangeClosed(1,mes.lengthOfMonth()).anyMatch(d->!l.getDia(d).isEmpty()))
-                .filter(l->l.getAdolescente().getNomeCompleto().toLowerCase().contains(termo)
+                .filter(l->PesquisaTextual.normalizar(l.getAdolescente().getNomeCompleto()).contains(termoTextual)
                         || (cpfCompleto && l.getAdolescente().getCpfFormatado().contains(termo))
                         || (termo.matches("[0-9]+") && (cpfCompleto
                         ? String.format("%011d",l.getAdolescente().getCpf()).contains(termo)

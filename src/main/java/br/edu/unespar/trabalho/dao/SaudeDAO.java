@@ -17,7 +17,7 @@ public class SaudeDAO {
 
         String sql = "INSERT INTO Saude (id_fichaSaude, ubs_referencia, uso_spa, observacoes, substancias_utilizadas, cpf_adolescente) VALUES (?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(SAUDE_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, saude.getIdFichaSaude());
@@ -34,6 +34,7 @@ public class SaudeDAO {
             stmt.setLong(6, saude.getCpfAdolescente());
 
             stmt.executeUpdate();
+            conn.commit();
             return true;
 
         } catch (SQLException e) {
@@ -71,7 +72,7 @@ public class SaudeDAO {
         exigir(SAUDE_ALTERAR);
 
         String sql = "UPDATE Saude SET ubs_referencia = ?, uso_spa = ?, observacoes = ?, substancias_utilizadas = ? WHERE cpf_adolescente = ?";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(SAUDE_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, saude.getUbsReferencia());
             stmt.setBoolean(2, saude.isUsoSpa());
@@ -82,7 +83,9 @@ public class SaudeDAO {
                 stmt.setNull(4, Types.VARCHAR);
             }
             stmt.setLong(5, saude.getCpfAdolescente());
-            return stmt.executeUpdate() > 0;
+            boolean gravado = stmt.executeUpdate() > 0;
+            conn.commit();
+            return gravado;
         } catch (SQLException e) {
             System.err.println("Erro ao atualizar saúde: " + e.getMessage());
             return false;

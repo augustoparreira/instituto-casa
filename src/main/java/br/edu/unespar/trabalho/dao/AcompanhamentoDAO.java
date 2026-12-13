@@ -24,7 +24,7 @@ public class AcompanhamentoDAO {
         AutorizacaoService.exigir(REFERENCIA_DEFINIR);
         String sql = "INSERT INTO Acompanhamento (cpf_adolescente, cpf_equipe, tecnico_referencia) VALUES (?, ?, ?)";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(REFERENCIA_DEFINIR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setLong(1, acompanhamento.getCpfAdolescente());
@@ -32,6 +32,7 @@ public class AcompanhamentoDAO {
             stmt.setBoolean(3, acompanhamento.isTecnicoReferencia()); // Corrigido para isTecnicoReferencia()
 
             stmt.executeUpdate();
+            conn.commit();
             return true;
 
         } catch (SQLException e) {

@@ -46,6 +46,7 @@ public class ResponsavelDAO {
             if (edicao) c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
+                exigirEmTransacao(c, FAMILIA_ALTERAR);
                 try(PreparedStatement s=c.prepareStatement("SELECT cpf_adolescente FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
                     s.setLong(1,cpf); try(ResultSet rs=s.executeQuery()) { if(!rs.next()) throw new IllegalArgumentException("Adolescente não encontrado."); }
                 }
@@ -168,8 +169,10 @@ public class ResponsavelDAO {
     public boolean desvincular(long cpfAdolescente,long cpfResponsavel) {
         exigir(FAMILIA_REMOVER);
 
-        try(Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement("DELETE FROM Responsabiliza WHERE cpf_adolescente=? AND cpf_responsavel=?")) {
-            s.setLong(1,cpfAdolescente); s.setLong(2,cpfResponsavel); return s.executeUpdate()==1;
+        try(Connection c=ConexaoEscrita.abrir(FAMILIA_REMOVER); PreparedStatement s=c.prepareStatement("DELETE FROM Responsabiliza WHERE cpf_adolescente=? AND cpf_responsavel=?")) {
+            s.setLong(1,cpfAdolescente); s.setLong(2,cpfResponsavel); boolean gravado = s.executeUpdate()==1;
+            c.commit();
+            return gravado;
         } catch(SQLException e) { throw new IllegalStateException("Não foi possível remover o vínculo.",e); }
     }
 

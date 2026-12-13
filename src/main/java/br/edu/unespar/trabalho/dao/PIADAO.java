@@ -29,6 +29,7 @@ public class PIADAO {
         try(Connection c=ConnectionFactory.getConnection()) {
             c.setAutoCommit(false);
             try {
+                exigirEmTransacao(c, PIA_ALTERAR);
                 try(PreparedStatement s=c.prepareStatement("UPDATE Adolescente SET pia_enviado=? WHERE cpf_adolescente=?")) {
                     s.setBoolean(1,enviado); s.setLong(2,cpf);
                     if(s.executeUpdate()!=1) throw new IllegalArgumentException("Adolescente não encontrado.");
@@ -50,6 +51,7 @@ public class PIADAO {
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             conn.setAutoCommit(false);
             try {
+                exigirEmTransacao(conn, PIA_ALTERAR);
                 stmt.setInt(1, pia.getIdPia());
                 stmt.setDate(2, Date.valueOf(pia.getDataElaboracao()));
                 stmt.setString(3, pia.getDiagnostico());
@@ -113,6 +115,7 @@ public class PIADAO {
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             conn.setAutoCommit(false);
             try {
+                exigirEmTransacao(conn, PIA_ALTERAR);
                 stmt.setString(1, pia.getDiagnostico());
                 stmt.setString(2, pia.getVulnerabilidades());
                 stmt.setString(3, pia.getPotencialidades());
@@ -148,12 +151,13 @@ public class PIADAO {
 
         String sql = "DELETE FROM PIA WHERE id_pia = ?";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(PIA_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, idPia);
 
             int linhasAfetadas = stmt.executeUpdate();
+            conn.commit();
             return linhasAfetadas > 0;
         } catch (SQLException e) {
             System.err.println("Erro ao excluir PIA: " + e.getMessage());

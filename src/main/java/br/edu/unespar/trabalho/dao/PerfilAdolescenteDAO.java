@@ -87,6 +87,7 @@ public class PerfilAdolescenteDAO {
         try (Connection conn = ConnectionFactory.getConnection()) {
             conn.setAutoCommit(false);
             try {
+                exigirEmTransacao(conn, REFERENCIA_DEFINIR);
                 try (PreparedStatement s1 = conn.prepareStatement(
                         "UPDATE Acompanhamento SET tecnico_referencia = false WHERE cpf_adolescente = ?")) {
                     s1.setLong(1, cpfAdolescente);
@@ -208,6 +209,7 @@ public class PerfilAdolescenteDAO {
         try (Connection conn = ConnectionFactory.getConnection()) {
             conn.setAutoCommit(false);
             try {
+                exigirEmTransacao(conn, PIA_ALTERAR);
                 try (PreparedStatement s1 = conn.prepareStatement(sqlPia)) {
                     s1.setInt(1, pia.getIdPia());
                     s1.setDate(2, Date.valueOf(pia.getDataElaboracao()));

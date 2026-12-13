@@ -17,7 +17,7 @@ public class EducacaoTrabalhoDAO {
 
         String sql = "INSERT INTO EducacaoTrabalho (id_educacaoTrabalho, estuda, escola, ano_serie, trabalha, local_trabalho, funcao, vinculo_empregaticio, cpf_adolescente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(EDUCACAO_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, et.getIdEducacaoTrabalho());
@@ -31,6 +31,7 @@ public class EducacaoTrabalhoDAO {
             stmt.setLong(9, et.getCpfAdolescente());
 
             stmt.executeUpdate();
+            conn.commit();
             return true;
 
         } catch (SQLException e) {
@@ -71,7 +72,7 @@ public class EducacaoTrabalhoDAO {
         exigir(EDUCACAO_ALTERAR);
 
         String sql = "UPDATE EducacaoTrabalho SET estuda = ?, escola = ?, ano_serie = ?, trabalha = ?, local_trabalho = ?, funcao = ?, vinculo_empregaticio = ? WHERE cpf_adolescente = ?";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(EDUCACAO_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setBoolean(1, et.isEstuda());
@@ -83,7 +84,9 @@ public class EducacaoTrabalhoDAO {
             setStringOuNulo(stmt, 7, et.isTrabalha() ? et.getVinculoEmpregaticio() : null);
             stmt.setLong(8, et.getCpfAdolescente());
 
-            return stmt.executeUpdate() > 0;
+            boolean gravado = stmt.executeUpdate() > 0;
+            conn.commit();
+            return gravado;
         } catch (SQLException e) {
             System.err.println("Erro ao atualizar educação/trabalho: " + e.getMessage());
             return false;

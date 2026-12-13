@@ -19,13 +19,14 @@ public class EmiteDocumentoDAO {
         AutorizacaoService.exigir(DOCUMENTO_ALTERAR);
         String sql = "INSERT INTO EmiteDocumento (id_documento, cpf_equipe) VALUES (?, ?)";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(DOCUMENTO_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, emite.getIdDocumento());
             stmt.setLong(2, emite.getCpfEquipe());
 
             stmt.executeUpdate();
+            conn.commit();
             return true;
 
         } catch (SQLException e) {

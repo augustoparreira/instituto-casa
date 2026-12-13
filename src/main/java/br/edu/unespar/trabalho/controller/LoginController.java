@@ -10,8 +10,6 @@ import br.edu.unespar.trabalho.util.ValidacaoFormulario;
 import br.edu.unespar.trabalho.util.CampoSenha;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
-import javafx.fxml.FXMLLoader;
-import javafx.scene.Parent;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.TextField;
@@ -52,17 +50,8 @@ public class LoginController {
 
             if (usuarioLogado != null) {
 
-                String destino = usuarioLogado.getPerfil() == br.edu.unespar.trabalho.model.NivelAcesso.EDUCADOR
-                        ? "/View/FrequenciaView.fxml" : "/View/Dashboard.fxml";
-                NavegacaoUtil.exigirTela(destino);
-                FXMLLoader loader = new FXMLLoader(getClass().getResource(destino));
-                Parent root = loader.load();
-
-                if (loader.getController() instanceof DashboardController dashboardController)
-                    dashboardController.inicializarDados(usuarioLogado.getNomeCompleto(), usuarioLogado.getCargoFuncao());
                 Stage stage = (Stage) btnEntrar.getScene().getWindow();
-                NavegacaoUtil.trocarRaiz(stage, root, destino.endsWith("Dashboard.fxml")
-                        ? "Instituto C.A.S.A. - Painel de Controle" : "Instituto C.A.S.A. - Frequência");
+                NavegacaoUtil.abrirTelaInicial(stage, usuarioLogado);
                 br.edu.unespar.trabalho.util.SegurancaInterface.marcarAutenticado(true);
             } else {
                 mostrarAlerta(Alert.AlertType.ERROR, "Acesso Negado", "Usuário ou senha incorretos.");

@@ -23,15 +23,19 @@ public class RelatorioAcompanhamentoDAO {
         String parametros=String.join(",",Collections.nCopies(Campo.values().length,"?"));
         String sql=r.getIdRelatorio()==0 ? "INSERT INTO RelatorioAcompanhamento(cpf_adolescente,competencia,data_emissao,"+colunas+",registro_frequencia,descumprimento) VALUES(?,?,?,"+parametros+",?,?) RETURNING id_relatorio"
                 : "UPDATE RelatorioAcompanhamento SET cpf_adolescente=?,competencia=?,data_emissao=?,"+atribuicoes+",registro_frequencia=?,descumprimento=? WHERE id_relatorio=? RETURNING id_relatorio";
-        try(Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement(sql)) {
+        try(Connection c=ConexaoEscrita.abrir(RELATORIO_ALTERAR); PreparedStatement s=c.prepareStatement(sql)) {
             int i=1; s.setLong(i++,r.getCpfAdolescente()); s.setObject(i++,r.getCompetencia().atDay(1)); s.setObject(i++,r.getDataEmissao());
             for(Campo campo:Campo.values()) s.setString(i++,r.getCampo(campo));
             s.setString(i++,r.getRegistroFrequencia()); s.setString(i++,r.getDescumprimento());
             if(r.getIdRelatorio()!=0) s.setInt(i,r.getIdRelatorio());
+            int id;
             try(ResultSet rs=s.executeQuery()) {
                 if(!rs.next()) throw new IllegalArgumentException("O relatório não existe mais. Atualize a lista.");
-                r.setIdRelatorio(rs.getInt(1)); return true;
+                id = rs.getInt(1);
             }
+            c.commit();
+            r.setIdRelatorio(id);
+            return true;
         } catch(SQLException e) { throw new IllegalStateException("Não foi possível salvar o relatório. Confira a configuração do banco.",e); }
     }
     public List<RelatorioAcompanhamento> listar() {
@@ -52,8 +56,10 @@ public class RelatorioAcompanhamentoDAO {
     public boolean excluir(int id) {
         exigir(RELATORIO_EXCLUIR);
 
-        try(Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement("DELETE FROM RelatorioAcompanhamento WHERE id_relatorio=?")) {
-            s.setInt(1,id); return s.executeUpdate()==1;
+        try(Connection c=ConexaoEscrita.abrir(RELATORIO_EXCLUIR); PreparedStatement s=c.prepareStatement("DELETE FROM RelatorioAcompanhamento WHERE id_relatorio=?")) {
+            s.setInt(1,id); boolean gravado = s.executeUpdate()==1;
+            c.commit();
+            return gravado;
         } catch(SQLException e) { throw new IllegalStateException("Não foi possível excluir o relatório.",e); }
     }
 }

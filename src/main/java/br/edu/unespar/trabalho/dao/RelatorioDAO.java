@@ -66,7 +66,7 @@ public class RelatorioDAO {
 
         String sql = "INSERT INTO Documento (id_documento, tipo, data_geracao, status_envio, cpf_adolescente) VALUES (?, ?, ?, ?, ?)";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(RELATORIO_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             // Identificador legado derivado do relógio, sem sequência no banco.
@@ -79,6 +79,7 @@ public class RelatorioDAO {
             stmt.setLong(5, 11122233344L); // CPF fixo do fluxo legado.
 
             if (stmt.executeUpdate() > 0) {
+                conn.commit();
                 listaRelatorios.add(0, item);
             }
         } catch (SQLException e) {

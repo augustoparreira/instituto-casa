@@ -129,6 +129,7 @@
                         <ComboBox fx:id="cmbStatus" maxWidth="Infinity" styleClass="search-field" visible="false" managed="false" />
                     </VBox>
                 </HBox>
+                <VBox fx:id="secaoEducacao" spacing="12">
                 <CheckBox fx:id="chkEstuda" text="Estuda" />
                 <HBox fx:id="linhaEstudo" spacing="20">
                     <VBox spacing="5" HBox.hgrow="ALWAYS">
@@ -157,6 +158,7 @@
                         <TextField fx:id="txtVinculo" styleClass="search-field" />
                     </VBox>
                 </VBox>
+                </VBox>
                 <HBox spacing="20">
                     <CheckBox fx:id="chkImm" text="Cadastrado no IMM" />
                     <CheckBox fx:id="chkValeTransporte" text="Recebe vale-transporte" />
@@ -164,6 +166,7 @@
 
                 <VBox fx:id="secaoProtegida" spacing="14" visible="false" managed="false">
                     <Label text="Informações protegidas" styleClass="box-title" />
+                    <VBox fx:id="secaoSocial" spacing="14">
                     <Label text="SITUAÇÃO SOCIAL" styleClass="form-label-mini" />
                     <HBox spacing="20">
                         <VBox spacing="5" HBox.hgrow="ALWAYS">
@@ -195,6 +198,8 @@
                             <TextField fx:id="txtNis" styleClass="search-field" />
                         </VBox>
                     </HBox>
+                    </VBox>
+                    <VBox fx:id="secaoSaude" spacing="14">
                     <Label text="SAÚDE" styleClass="form-label-mini" />
                     <VBox spacing="5" HBox.hgrow="ALWAYS">
                         <Label text="UBS DE REFERÊNCIA" styleClass="form-label-mini" />
@@ -205,10 +210,13 @@
                         <Label text="SUBSTÂNCIAS UTILIZADAS" styleClass="form-label-mini" />
                         <TextField fx:id="txtSpa" styleClass="search-field" />
                     </VBox>
-                    <Label text="PIA E OBSERVAÇÕES" styleClass="form-label-mini" />
+                    </VBox>
+                    <VBox fx:id="secaoPia" spacing="5">
+                    <Label text="PIA" styleClass="form-label-mini" />
                     <CheckBox fx:id="chkPiaEnviado" text="PIA já foi enviado" />
                     <Label text="Confirmação de envio, inclusive de documento elaborado fora do sistema." styleClass="page-subtitle" wrapText="true" />
-                    <VBox spacing="5" HBox.hgrow="ALWAYS">
+                    </VBox>
+                    <VBox fx:id="secaoObservacoes" spacing="5" HBox.hgrow="ALWAYS">
                         <Label text="OBSERVAÇÕES / DIAS DE COMPARECIMENTO" styleClass="form-label-mini" />
                         <TextArea fx:id="txtObservacoes" styleClass="search-field" prefRowCount="3" wrapText="true" />
                     </VBox>

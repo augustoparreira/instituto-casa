@@ -107,6 +107,17 @@ public final class SegurancaInterface {
         scene.addEventFilter(ScrollEvent.SCROLL,e -> Sessao.registrarAtividade());
     }
 
+    static Parent telaDaConta(Stage janela) {
+        var senha = new Button("Alterar minha senha");
+        senha.setId("trocarMinhaSenha");
+        senha.setOnAction(evento -> trocarMinhaSenha(janela));
+        var sair = new Button("Sair do sistema");
+        sair.setOnAction(evento -> NavegacaoUtil.encerrarSessao(janela));
+        var painel = new VBox(12, new Label("Minha conta"), senha, sair);
+        painel.setAlignment(javafx.geometry.Pos.CENTER);
+        return painel;
+    }
+
     public static void aplicar(Parent raiz) {
         var usuario = Sessao.getUsuarioLogado();
         if (raiz.lookup("#avatar-usuario") instanceof AvatarIniciais avatar) {
@@ -147,6 +158,7 @@ public final class SegurancaInterface {
                 case "Adolescentes" -> Operacao.ADOLESCENTE_CONSULTAR;
                 case "Agenda" -> Operacao.AGENDA_CONSULTAR;
                 case "Relatórios" -> Operacao.RELATORIO_CONSULTAR;
+                case "Frequência" -> Operacao.FREQUENCIA_CONSULTAR;
                 default -> null;
             };
             if(operacao!=null) {

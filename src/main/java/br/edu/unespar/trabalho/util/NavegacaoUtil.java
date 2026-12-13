@@ -10,10 +10,37 @@ import javafx.stage.Window;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import br.edu.unespar.trabalho.model.Operacao;
+import br.edu.unespar.trabalho.model.EquipeTecnicaDTO;
+import br.edu.unespar.trabalho.controller.DashboardController;
 import br.edu.unespar.trabalho.service.AutorizacaoService;
 import java.util.List;
 
 public class NavegacaoUtil {
+
+    private record TelaInicial(Operacao operacao, String fxml, String titulo) { }
+
+    private static final List<TelaInicial> TELAS_INICIAIS = List.of(
+            new TelaInicial(Operacao.PAINEL_CONSULTAR, "/View/Dashboard.fxml", "Painel de Controle"),
+            new TelaInicial(Operacao.FREQUENCIA_CONSULTAR, "/View/FrequenciaView.fxml", "Frequência"),
+            new TelaInicial(Operacao.ADOLESCENTE_CONSULTAR, "/View/AdolescentesView.fxml", "Adolescentes"),
+            new TelaInicial(Operacao.AGENDA_CONSULTAR, "/View/AgendaView.fxml", "Agenda institucional"),
+            new TelaInicial(Operacao.RELATORIO_CONSULTAR, "/View/RelatoriosView.fxml", "Relatórios"));
+
+    public static void abrirTelaInicial(Stage janela, EquipeTecnicaDTO usuario) throws java.io.IOException {
+        var permissoes = AutorizacaoService.permissoesDaConsulta(Operacao.SENHA_PROPRIA_ALTERAR);
+        for (var tela : TELAS_INICIAIS) {
+            if (!permissoes.contains(tela.operacao())) continue;
+            exigirTela(tela.fxml());
+            var carregador = new FXMLLoader(NavegacaoUtil.class.getResource(tela.fxml()));
+            Parent raiz = carregador.load();
+            if (carregador.getController() instanceof DashboardController painel) {
+                painel.inicializarDados(usuario.getNomeCompleto(), usuario.getCargoFuncao());
+            }
+            trocarRaiz(janela, raiz, "Instituto C.A.S.A. - " + tela.titulo());
+            return;
+        }
+        trocarRaiz(janela, SegurancaInterface.telaDaConta(janela), "Instituto C.A.S.A. - Minha conta");
+    }
 
     public static void mudarTela(Event event, String fxmlPath, String titulo) {
         try {

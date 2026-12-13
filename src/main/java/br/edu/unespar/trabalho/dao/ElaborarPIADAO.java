@@ -19,11 +19,12 @@ public class ElaborarPIADAO {
     public boolean registrarAutoria(ElaborarPIA elaboracao) {
         AutorizacaoService.exigir(PIA_ALTERAR);
         String sql = "INSERT INTO ElaborarPIA (cpf_equipe, id_pia) VALUES (?, ?)";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(PIA_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setLong(1, elaboracao.getCpfEquipe());
             stmt.setInt(2, elaboracao.getIdPia());
             stmt.executeUpdate();
+            conn.commit();
             return true;
         } catch (SQLException e) {
             System.err.println("Erro ao registrar autoria do PIA: " + e.getMessage());

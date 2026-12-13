@@ -35,6 +35,7 @@
             <Button text="Painel" styleClass="nav-button" maxWidth="Infinity" alignment="TOP_LEFT" onAction="#irParaPainel" />
             <Button text="Adolescentes" styleClass="nav-button" maxWidth="Infinity" alignment="TOP_LEFT" onAction="#irParaAdolescentes" />
             <Button text="Agenda" styleClass="nav-button" maxWidth="Infinity" alignment="TOP_LEFT" onAction="#irParaAgenda" />
+            <Button text="Frequência" styleClass="nav-button" maxWidth="Infinity" alignment="TOP_LEFT" onAction="#irParaFrequencia" />
             <Button text="Relatórios" styleClass="nav-button-active" maxWidth="Infinity" alignment="TOP_LEFT" onAction="#irParaRelatorios" />
             <Button text="Equipe Técnica" styleClass="nav-button" maxWidth="Infinity" alignment="TOP_LEFT" onAction="#irParaEquipeTecnica" visible="false" managed="false" />
 

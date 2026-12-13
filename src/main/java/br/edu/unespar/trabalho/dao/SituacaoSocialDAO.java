@@ -22,7 +22,7 @@ public class SituacaoSocialDAO {
 
         String sql = "INSERT INTO SituacaoSocial (id_situacaoSocial, renda, beneficios_sociais, endereco, bairro, telefone, numero_nis, cras_referencia, cpf_adolescente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(SOCIAL_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, ss.getIdSituacaoSocial());
@@ -42,6 +42,7 @@ public class SituacaoSocialDAO {
             stmt.setLong(9, ss.getCpfAdolescente());
 
             stmt.executeUpdate();
+            conn.commit();
             return true;
 
         } catch (SQLException e) {
@@ -87,7 +88,7 @@ public class SituacaoSocialDAO {
         ss.validarCadastro();
 
         String sql = "UPDATE SituacaoSocial SET renda = ?, beneficios_sociais = ?, endereco = ?, bairro = ?, telefone = ?, numero_nis = ?, cras_referencia = ? WHERE cpf_adolescente = ?";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(SOCIAL_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setDouble(1, ss.getRendaFamiliar());
@@ -105,7 +106,9 @@ public class SituacaoSocialDAO {
 
             stmt.setLong(8, ss.getCpfAdolescente());
 
-            return stmt.executeUpdate() > 0;
+            boolean gravado = stmt.executeUpdate() > 0;
+            conn.commit();
+            return gravado;
         } catch (SQLException e) {
             System.err.println("Erro ao atualizar situação social: " + e.getMessage());
             return false;

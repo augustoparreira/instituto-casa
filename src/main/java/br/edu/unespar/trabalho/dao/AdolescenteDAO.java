@@ -67,6 +67,7 @@ public class AdolescenteDAO {
             conn = ConnectionFactory.getConnection();
             conn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             conn.setAutoCommit(false);
+            exigirEmTransacao(conn, ADOLESCENTE_EDITAR);
             atualizarPessoaSeAlterada(conn, adolescente);
 
             try (PreparedStatement stmtAdolescente = conn.prepareStatement(sqlAdolescente)) {
@@ -97,10 +98,12 @@ public class AdolescenteDAO {
         exigir(ADOLESCENTE_SITUACAO_ALTERAR);
 
         String sql = "UPDATE Adolescente SET status = 'INATIVO' WHERE cpf_adolescente = ?";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(ADOLESCENTE_EXCLUIR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setLong(1, cpf);
-            return stmt.executeUpdate() > 0;
+            boolean excluido = stmt.executeUpdate() > 0;
+            conn.commit();
+            return excluido;
         } catch (SQLException e) {
             System.err.println("Erro ao excluir adolescente: " + e.getMessage());
             return false;
@@ -117,7 +120,7 @@ public class AdolescenteDAO {
     }
 
     private List<AdolescenteDTO> consultarResumos(Long cpf) {
-        var permissoes = permissoesDaConsulta(ADOLESCENTE_CONSULTAR,FREQUENCIA_CONSULTAR);
+        var permissoes = permissoesDaConsulta(ADOLESCENTE_CONSULTAR);
         boolean social = permissoes.contains(SOCIAL_CONSULTAR);
         boolean medidas = permissoes.contains(MEDIDA_CONSULTAR);
         boolean horas = medidas && permissoes.contains(HORAS_PSC_CONSULTAR);
@@ -298,37 +301,7 @@ public class AdolescenteDAO {
     }
 
     public boolean salvarDadosOperacionais(Adolescente a, EducacaoTrabalho estudo, boolean edicao) {
-        exigir(edicao ? ADOLESCENTE_EDITAR : ADOLESCENTE_CADASTRAR);
-        exigir(EDUCACAO_ALTERAR);
-        if(a.getNomeCompleto()==null || a.getNomeCompleto().isBlank() || a.getNomeCompleto().length()>80
-                || a.getCpf()<=0 || a.getDataNascimento()==null || a.getDataNascimento().isAfter(LocalDate.now()))
-            throw new IllegalArgumentException("Confira nome e nascimento.");
-        if(a.getContato()==null || a.getContato().isBlank())
-            throw new IllegalArgumentException("Telefone é obrigatório.");
-        estudo.validar();
-        try(Connection c=ConnectionFactory.getConnection()) {
-            if (edicao) c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            c.setAutoCommit(false);
-            try {
-                if (edicao) {
-                    atualizarPessoaSeAlterada(c, a);
-                    if (executarCadastro(c,"UPDATE Adolescente SET naturalidade=?,genero=?,cor_raca=?,imm=?,vale_transporte=?,medida_protetiva=? WHERE cpf_adolescente=?",
-                            a.getNaturalidade(),a.getGenero(),a.getCorRaca(),a.isImm(),a.isValeTransporte(),a.isMedidaProtetiva(),a.getCpf()) != 1)
-                        throw new IllegalArgumentException("Cadastro não encontrado.");
-                } else {
-                    executarCadastro(c,"INSERT INTO Pessoa(cpf,nome_completo,data_nascimento,contato,email) VALUES(?,?,?,?,?)",
-                            a.getCpf(),a.getNomeCompleto(),a.getDataNascimento(),ContatoPessoaDAO.validar(c,a.getCpf(),a.getContato(),false,true),a.getEmail());
-                    executarCadastro(c,"INSERT INTO Adolescente(cpf_adolescente,naturalidade,genero,cor_raca,status,imm,vale_transporte,medida_protetiva) VALUES(?,?,?,?,?,?,?,?)",
-                            a.getCpf(),a.getNaturalidade(),a.getGenero(),a.getCorRaca(),StatusAdolescente.ATIVO.getCodigo(),a.isImm(),a.isValeTransporte(),a.isMedidaProtetiva());
-                }
-                executarCadastro(c,"INSERT INTO EducacaoTrabalho(id_educacaoTrabalho,estuda,escola,ano_serie,trabalha,local_trabalho,funcao,vinculo_empregaticio,cpf_adolescente) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(cpf_adolescente) DO UPDATE SET estuda=excluded.estuda,escola=excluded.escola,ano_serie=excluded.ano_serie,trabalha=excluded.trabalha,local_trabalho=excluded.local_trabalho,funcao=excluded.funcao,vinculo_empregaticio=excluded.vinculo_empregaticio",
-                        IdUtil.proximoId(c,"EducacaoTrabalho"),estudo.isEstuda(),estudo.getEscola(),estudo.getSerie(),estudo.isTrabalha(),estudo.getLocalTrabalho(),estudo.getFuncao(),estudo.getVinculoEmpregaticio(),a.getCpf());
-                c.commit(); return true;
-            } catch(SQLException|RuntimeException e) { c.rollback(); throw e; }
-        } catch(SQLException e) {
-            if ("23505".equals(e.getSQLState())) throw new IllegalArgumentException("O CPF já está cadastrado.",e);
-            throw new IllegalStateException("Não foi possível salvar os dados operacionais.",e);
-        }
+        return salvarCadastroParcial(a, null, null, estudo, edicao, false, false, false);
     }
 
     /** Dados pessoais, sociais, saúde e escolaridade são salvos juntos ou revertidos juntos. */
@@ -338,12 +311,27 @@ public class AdolescenteDAO {
 
     public boolean salvarCadastro(Adolescente a, SituacaoSocial social, Saude saude,
                                   EducacaoTrabalho estudo, boolean edicao, boolean alterarSituacao) {
-        exigir(SIGILOSO_ALTERAR);
+        exigir(SOCIAL_ALTERAR);
+        if (social == null) throw new IllegalArgumentException("Informe os dados da situação social.");
+        return salvarCadastroParcial(a, social, Objects.requireNonNull(saude), Objects.requireNonNull(estudo),
+                edicao, alterarSituacao, true, true);
+    }
+
+    /** Fichas ausentes ficam intactas. Os indicadores distinguem alteração ou limpeza explícita. */
+    public boolean salvarCadastroParcial(Adolescente a, SituacaoSocial social, Saude saude, EducacaoTrabalho estudo,
+                                         boolean edicao, boolean alterarSituacao, boolean alterarNotas, boolean alterarPia) {
+        var requeridas = java.util.EnumSet.of(edicao ? ADOLESCENTE_EDITAR : ADOLESCENTE_CADASTRAR);
+        if (alterarNotas) requeridas.add(SIGILOSO_ALTERAR);
+        if (alterarPia) requeridas.add(PIA_ALTERAR);
+        if (social != null) requeridas.add(SOCIAL_ALTERAR);
+        if (saude != null) requeridas.add(SAUDE_ALTERAR);
+        if (estudo != null) requeridas.add(EDUCACAO_ALTERAR);
         if (edicao && alterarSituacao) {
-            exigir(ADOLESCENTE_SITUACAO_ALTERAR);
+            requeridas.add(ADOLESCENTE_SITUACAO_ALTERAR);
             if (a.getStatus()==null) throw new IllegalArgumentException("Informe a situação do cadastro.");
         }
-        exigir(edicao ? ADOLESCENTE_EDITAR : ADOLESCENTE_CADASTRAR); exigir(SOCIAL_ALTERAR); exigir(SAUDE_ALTERAR); exigir(EDUCACAO_ALTERAR); exigir(PIA_ALTERAR);
+        var operacoes = requeridas.toArray(Operacao[]::new);
+        permissoesDaConsulta(operacoes);
 
         if(a.getNomeCompleto()==null || a.getNomeCompleto().isBlank() || a.getNomeCompleto().length()>80)
             throw new IllegalArgumentException("Informe o nome completo (até 80 caracteres).");
@@ -351,17 +339,20 @@ public class AdolescenteDAO {
             throw new IllegalArgumentException("CPF ou data de nascimento inválidos.");
         if (a.getContato()==null || a.getContato().isBlank())
             throw new IllegalArgumentException("Informe o telefone/contato.");
-        if (social==null) throw new IllegalArgumentException("Informe os dados da situação social.");
-        social.validarCadastro();
-        saude.validar(); estudo.validar();
+        if (social != null) social.validarCadastro();
+        if (saude != null) saude.validar();
+        if (estudo != null) estudo.validar();
+        String observacoes = alterarNotas ? Objects.toString(a.getObservacoes(), "") : "";
         try(Connection c=ConnectionFactory.getConnection()) {
             if (edicao) c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
+                exigirEmTransacao(c, operacoes);
                 if(edicao) {
                     atualizarPessoaSeAlterada(c, a);
-                    if(executarCadastro(c,"UPDATE Adolescente SET naturalidade=?,genero=?,cor_raca=?,observacoes=?,imm=?,vale_transporte=?,pia_enviado=?,medida_protetiva=? WHERE cpf_adolescente=?",
-                            a.getNaturalidade(),a.getGenero(),a.getCorRaca(),a.getObservacoes(),a.isImm(),a.isValeTransporte(),a.isPiaEnviado(),a.isMedidaProtetiva(),a.getCpf())!=1)
+                    if(executarCadastro(c,"UPDATE Adolescente SET naturalidade=?,genero=?,cor_raca=?,observacoes=CASE WHEN ? THEN ? ELSE observacoes END,imm=?,vale_transporte=?,pia_enviado=CASE WHEN ? THEN ? ELSE pia_enviado END,medida_protetiva=? WHERE cpf_adolescente=?",
+                            a.getNaturalidade(),a.getGenero(),a.getCorRaca(),alterarNotas,observacoes,a.isImm(),a.isValeTransporte(),
+                            alterarPia,a.isPiaEnviado(),a.isMedidaProtetiva(),a.getCpf())!=1)
                         throw new IllegalArgumentException("O cadastro do adolescente não existe mais. Recarregue a lista antes de editar.");
                     if (alterarSituacao) {
                         if (a.getStatus()!=StatusAdolescente.INATIVO) {
@@ -374,22 +365,24 @@ public class AdolescenteDAO {
                         }
                         executarCadastro(c,"UPDATE Adolescente SET status=? WHERE cpf_adolescente=?",a.getStatus().getCodigo(),a.getCpf());
                     }
-                    executarCadastro(c,"UPDATE PIA SET documento_enviado=? WHERE cpf_adolescente=?",a.isPiaEnviado(),a.getCpf());
+                    if (alterarPia) executarCadastro(c,"UPDATE PIA SET documento_enviado=? WHERE cpf_adolescente=?",
+                            a.isPiaEnviado(),a.getCpf());
                 } else {
                     executarCadastro(c,"INSERT INTO Pessoa(cpf,nome_completo,data_nascimento,contato,email) VALUES(?,?,?,?,?)",
                             a.getCpf(),a.getNomeCompleto(),a.getDataNascimento(),ContatoPessoaDAO.validar(c,a.getCpf(),a.getContato(),false,true),a.getEmail());
                     executarCadastro(c,"INSERT INTO Adolescente(cpf_adolescente,naturalidade,genero,cor_raca,status,observacoes,imm,vale_transporte,pia_enviado,medida_protetiva) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                            a.getCpf(),a.getNaturalidade(),a.getGenero(),a.getCorRaca(),StatusAdolescente.ATIVO.getCodigo(),a.getObservacoes(),a.isImm(),a.isValeTransporte(),a.isPiaEnviado(),a.isMedidaProtetiva());
+                            a.getCpf(),a.getNaturalidade(),a.getGenero(),a.getCorRaca(),StatusAdolescente.ATIVO.getCodigo(),
+                            observacoes,a.isImm(),a.isValeTransporte(),alterarPia && a.isPiaEnviado(),a.isMedidaProtetiva());
                 }
-                executarCadastro(c,"INSERT INTO SituacaoSocial(id_situacaoSocial,renda,beneficios_sociais,endereco,bairro,telefone,numero_nis,cras_nome,cpf_adolescente) "
+                if (social != null) executarCadastro(c,"INSERT INTO SituacaoSocial(id_situacaoSocial,renda,beneficios_sociais,endereco,bairro,telefone,numero_nis,cras_nome,cpf_adolescente) "
                         + "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(cpf_adolescente) DO UPDATE SET renda=excluded.renda,beneficios_sociais=excluded.beneficios_sociais,"
                         + "endereco=excluded.endereco,bairro=excluded.bairro,telefone=excluded.telefone,numero_nis=excluded.numero_nis,cras_nome=excluded.cras_nome",
                         IdUtil.proximoId(c,"SituacaoSocial"),social.getRendaFamiliar(),social.getBeneficioSocial(),social.getEndereco(),social.getBairro(),
                         a.getContato(),social.getNumeroNis(),social.getCrasNome(),a.getCpf());
-                executarCadastro(c,"INSERT INTO Saude(id_fichaSaude,ubs_referencia,uso_spa,observacoes,substancias_utilizadas,cpf_adolescente) VALUES(?,?,?,?,?,?) "
+                if (saude != null) executarCadastro(c,"INSERT INTO Saude(id_fichaSaude,ubs_referencia,uso_spa,observacoes,substancias_utilizadas,cpf_adolescente) VALUES(?,?,?,?,?,?) "
                         + "ON CONFLICT(cpf_adolescente) DO UPDATE SET ubs_referencia=excluded.ubs_referencia,uso_spa=excluded.uso_spa,observacoes=excluded.observacoes,substancias_utilizadas=excluded.substancias_utilizadas",
                         IdUtil.proximoId(c,"Saude"),saude.getUbsReferencia(),saude.isUsoSpa(),saude.getObservacoes(),saude.getSubstanciasUtilizadas(),a.getCpf());
-                executarCadastro(c,"INSERT INTO EducacaoTrabalho(id_educacaoTrabalho,estuda,escola,ano_serie,trabalha,local_trabalho,funcao,vinculo_empregaticio,cpf_adolescente) VALUES(?,?,?,?,?,?,?,?,?) "
+                if (estudo != null) executarCadastro(c,"INSERT INTO EducacaoTrabalho(id_educacaoTrabalho,estuda,escola,ano_serie,trabalha,local_trabalho,funcao,vinculo_empregaticio,cpf_adolescente) VALUES(?,?,?,?,?,?,?,?,?) "
                         + "ON CONFLICT(cpf_adolescente) DO UPDATE SET estuda=excluded.estuda,escola=excluded.escola,ano_serie=excluded.ano_serie,trabalha=excluded.trabalha,local_trabalho=excluded.local_trabalho,funcao=excluded.funcao,vinculo_empregaticio=excluded.vinculo_empregaticio",
                         IdUtil.proximoId(c,"EducacaoTrabalho"),estudo.isEstuda(),estudo.getEscola(),estudo.getSerie(),estudo.isTrabalha(),estudo.getLocalTrabalho(),estudo.getFuncao(),estudo.getVinculoEmpregaticio(),a.getCpf());
                 c.commit(); return true;

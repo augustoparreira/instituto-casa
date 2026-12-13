@@ -20,6 +20,7 @@ import java.util.Map;
 
 import static br.edu.unespar.trabalho.model.Operacao.*;
 import static br.edu.unespar.trabalho.service.AutorizacaoService.exigir;
+import static br.edu.unespar.trabalho.service.AutorizacaoService.exigirEmTransacao;
 
 public class DesligamentoInstitucionalDAO {
     private static final String COLUNAS = "id_desligamento, cpf_adolescente, data_desligamento, data_retorno, versao";
@@ -156,6 +157,7 @@ public class DesligamentoInstitucionalDAO {
             c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
+                exigirEmTransacao(c, operacao);
                 bloquearAdolescente(c, cpf);
                 exigir(operacao);
                 if (usuario == null || usuario != Sessao.getUsuarioLogado()) throw new AcessoNegadoException();

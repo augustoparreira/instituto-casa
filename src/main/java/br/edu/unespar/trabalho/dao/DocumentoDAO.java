@@ -24,7 +24,7 @@ public class DocumentoDAO {
         AutorizacaoService.exigir(DOCUMENTO_ALTERAR);
         String sql = "INSERT INTO Documento (id_documento, tipo, data_geracao, status_envio, cpf_adolescente) VALUES (?, ?, ?, ?, ?)";
 
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(DOCUMENTO_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, doc.getIdDocumento());
@@ -40,6 +40,7 @@ public class DocumentoDAO {
             stmt.setLong(5, doc.getCpfAdolescente());
 
             stmt.executeUpdate();
+            conn.commit();
             return true;
 
         } catch (SQLException e) {
@@ -51,14 +52,16 @@ public class DocumentoDAO {
     public boolean atualizarStatus(int idDocumento, String novoStatus) {
         AutorizacaoService.exigir(DOCUMENTO_ALTERAR);
         String sql = "UPDATE Documento SET status_envio = ? WHERE id_documento = ?";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(DOCUMENTO_ALTERAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             if (novoStatus != null) stmt.setString(1, novoStatus);
             else stmt.setNull(1, Types.VARCHAR);
             stmt.setInt(2, idDocumento);
 
-            return stmt.executeUpdate() > 0;
+            boolean gravado = stmt.executeUpdate() > 0;
+            conn.commit();
+            return gravado;
         } catch (SQLException e) {
             System.err.println("Erro ao atualizar status do documento: " + e.getMessage());
             return false;

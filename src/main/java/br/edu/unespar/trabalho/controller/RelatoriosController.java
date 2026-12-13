@@ -19,14 +19,10 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
-import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
-import java.nio.file.Path;
-import java.io.FileWriter;
-import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -56,13 +52,6 @@ public class RelatoriosController {
             "Conexão indisponível. O rascunho está em memória e a edição aguarda a revalidação da sessão.";
     private static final PseudoClass PENDENTE=PseudoClass.getPseudoClass("pendente");
     private static final DateTimeFormatter DATA=DateTimeFormatter.ofPattern("dd/MM/yyyy");
-    private static final String INSTITUICAO="CENTRO DE APOIO SOCIAL AO ADOLESCENTE";
-    private static final String CNPJ="CNPJ: 04.313.535/0001-73";
-    private static final String ENDERECO="Rua Antônio Ostrenski, 100 - Apucarana - Paraná";
-    private static final String CONTATO="Fone: (43) 3033 2023";
-    private static final String EMAIL="casaapucarana@gmail.com";
-    private static final String FREQUENCIA="1. REGISTRO DE FREQUÊNCIA";
-    private static final String DESCUMPRIMENTO="2. DESCUMPRIMENTO DA MEDIDA E CONTATO COM A FAMÍLIA E ACORDO FIRMADO";
 
     @FXML public void initialize() {
         br.edu.unespar.trabalho.util.DatasFormulario.configurar(dpCompetencia);
@@ -234,57 +223,13 @@ public class RelatoriosController {
             carregando=false; atualizarEdicao(false); atualizarLista(); lblStatusEdicao.setText("Prepare um relatório"); lblMensagem.setText("Relatório excluído.");
         } catch(RuntimeException e) { erro(e); }
     }
-    @FXML public void exportarTexto() {
-        try { exigir(RELATORIO_EXPORTAR); }
-        catch(br.edu.unespar.trabalho.service.AcessoNegadoException negado) {
-            new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.WARNING,negado.getMessage()).showAndWait();
-            return;
-        }
-
-        try {
-            RelatorioAcompanhamento r=lerFormulario(true);
-            FileChooser escolha=new FileChooser(); escolha.setTitle("Salvar relatório de acompanhamento");
-            escolha.getExtensionFilters().add(new FileChooser.ExtensionFilter("Documento de texto","*.txt"));
-            escolha.setInitialFileName("acompanhamento-"+r.getCompetencia()+"-"+r.getCpfAdolescente()+".txt");
-            Scene cena = gridIdentificacao.getScene();
-            Parent raiz = cena.getRoot();
-            var sessao = Sessao.getUsuarioLogado();
-            var arquivo=escolha.showSaveDialog(cena.getWindow());
-            if(arquivo!=null && sessao!=null && Sessao.getUsuarioLogado()==sessao && cena.getRoot()==raiz) {
-                salvarTexto(r,arquivo.toPath()); lblMensagem.setText("Texto salvo. Confira o documento antes de encaminhar.");
-            }
-        } catch(Exception e) { lblMensagem.setText(e.getMessage()); }
-    }
-    public void exportarPara(Path destino) throws java.io.IOException {
+    public RelatorioAcompanhamento prepararRelatorioParaImpressao() {
         exigir(RELATORIO_EXPORTAR);
-
-        RelatorioAcompanhamento r=lerFormulario(true); salvarTexto(r,destino);
-    }
-    private void salvarTexto(RelatorioAcompanhamento r,Path destino) throws java.io.IOException {
-        exigir(RELATORIO_EXPORTAR);
-
-        try(FileWriter arquivo=new FileWriter(destino.toFile(),StandardCharsets.UTF_8)) {
-            for(String linha:new String[]{"C.A.S.A. · PASTORAL DO MENOR",INSTITUICAO,CNPJ,ENDERECO,CONTATO,EMAIL,"",
-                    "RELATÓRIO DE ACOMPANHAMENTO DE","MEDIDA SOCIOEDUCATIVA",
-                    r.getCompetencia().atDay(1).format(DateTimeFormatter.ofPattern("MMMM / yyyy",Locale.forLanguageTag("pt-BR"))),
-                    "","Identificação:"})
-                arquivo.write(linha+System.lineSeparator());
-            for(Campo campo:Campo.values()) arquivo.write(campo.getRotulo()+": "+r.getCampo(campo)+System.lineSeparator());
-            arquivo.write(System.lineSeparator()+FREQUENCIA+System.lineSeparator()
-                    +"────────────────────────────────────────────────────"+System.lineSeparator()
-                    +r.getRegistroFrequencia()+System.lineSeparator()
-                    +"────────────────────────────────────────────────────"+System.lineSeparator());
-            arquivo.write(System.lineSeparator()+DESCUMPRIMENTO+System.lineSeparator()
-                    +"────────────────────────────────────────────────────"+System.lineSeparator()
-                    +r.getDescumprimento()+System.lineSeparator()
-                    +"────────────────────────────────────────────────────"+System.lineSeparator());
-            arquivo.write(System.lineSeparator()+"Apucarana, "+r.getDataEmissao().format(DATA)+System.lineSeparator());
-        }
+        return lerFormulario(true);
     }
     @FXML public void imprimirRelatorio() {
         try {
-            exigir(RELATORIO_EXPORTAR);
-            RelatorioAcompanhamento r=lerFormulario(true);
+            RelatorioAcompanhamento r=prepararRelatorioParaImpressao();
             br.edu.unespar.trabalho.util.ImpressaoRelatorio.imprimirModelo(gridIdentificacao.getScene().getWindow(),r);
         } catch(RuntimeException e) { erro(e); }
     }
@@ -482,6 +427,7 @@ public class RelatoriosController {
     @FXML public void irParaAdolescentes(ActionEvent e) { sairPara(e,"/View/AdolescentesView.fxml","Adolescentes"); }
     @FXML public void irParaAgenda(ActionEvent e) { sairPara(e,"/View/AgendaView.fxml","Agenda institucional"); }
     @FXML public void irParaRelatorios(ActionEvent e) { }
+    @FXML public void irParaFrequencia(ActionEvent e) { sairPara(e,"/View/FrequenciaView.fxml","Frequência"); }
     @FXML public void irParaEquipeTecnica(ActionEvent e) { sairPara(e,"/View/EquipeTecnicaView.fxml","Equipe Técnica"); }
     @FXML public void fazerLogout(ActionEvent e) { sairPara(e,"/View/Login.fxml","Login"); }
 }

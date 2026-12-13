@@ -63,10 +63,16 @@ public class CadastroAdolescenteController {
     @FXML
     public void initialize() {
         exigir(ADOLESCENTE_CONSULTAR);
-        boolean completo = podeSalvarCadastroCompleto();
-        exibir(secaoProtegida, completo);
-        secaoProtegida.setDisable(!completo);
-        exibir(lblAvisoOperacional, !completo);
+        boolean social = pode(SOCIAL_ALTERAR), saude = pode(SAUDE_ALTERAR);
+        boolean pia = pode(PIA_ALTERAR), notas = pode(SIGILOSO_ALTERAR);
+        exibir(secaoSocial, social);
+        exibir(secaoSaude, saude);
+        exibir(secaoPia, pia);
+        exibir(secaoObservacoes, notas);
+        exibir(secaoProtegida, social || saude || pia || notas);
+        exibir(lblAvisoOperacional, !(social && saude && pia && notas));
+        exibir(secaoEducacao, pode(EDUCACAO_CONSULTAR));
+        secaoEducacao.setDisable(!pode(EDUCACAO_ALTERAR));
         cmbGenero.setItems(FXCollections.observableArrayList("Masculino", "Feminino", "Outro", "Não informado"));
         cmbCorRaca.setItems(FXCollections.observableArrayList("Branca", "Preta", "Parda", "Amarela", "Indígena"));
 
@@ -109,10 +115,7 @@ public class CadastroAdolescenteController {
         ValidacaoFormulario.limitarDecimal(txtRenda,false);
     }
 
-    private boolean podeSalvarCadastroCompleto() {
-        return pode(SOCIAL_ALTERAR) && pode(SAUDE_ALTERAR) && pode(PIA_ALTERAR)
-                && pode(SIGILOSO_ALTERAR) && pode(EDUCACAO_ALTERAR);
-    }
+    @FXML private Node secaoSocial, secaoSaude, secaoPia, secaoObservacoes, secaoEducacao;
 
     private void exibir(Node componente, boolean visivel) {
         componente.setVisible(visivel);
@@ -138,7 +141,7 @@ public class CadastroAdolescenteController {
         if(a==null) throw new IllegalArgumentException("Cadastro não encontrado.");
         SituacaoSocial ss=pode(SOCIAL_CONSULTAR)?new SituacaoSocialDAO().buscarPorCpf(cpf):null;
         saudeAtual=pode(SAUDE_CONSULTAR)?new SaudeDAO().buscarPorCpf(cpf):null;
-        EducacaoTrabalho et=new EducacaoTrabalhoDAO().buscarPorCpf(cpf);
+        EducacaoTrabalho et=pode(EDUCACAO_CONSULTAR) ? new EducacaoTrabalhoDAO().buscarPorCpf(cpf) : null;
         edicao=true; lblTitulo.setText("Editar cadastro"); txtCpf.setDisable(true);
         lblCpf.setText("CPF");
         nomeOriginal = a.getNomeCompleto();
@@ -228,18 +231,20 @@ public class CadastroAdolescenteController {
             et.setFuncao(et.isTrabalha()?texto(txtFuncao,120,"Função"):null);
             et.setVinculoEmpregaticio(et.isTrabalha()?texto(txtVinculo,80,"Vínculo empregatício"):null);
 
-            if (podeSalvarCadastroCompleto()) {
-                SituacaoSocial social = lerSituacaoSocial();
-                Saude saude = saudeAtual==null ? new Saude() : saudeAtual;
+            boolean atualizarPia = secaoPia.isVisible() && pode(PIA_ALTERAR);
+            boolean atualizarNotas = secaoObservacoes.isVisible() && pode(SIGILOSO_ALTERAR);
+            SituacaoSocial social = secaoSocial.isVisible() && pode(SOCIAL_ALTERAR) ? lerSituacaoSocial() : null;
+            Saude saude = null;
+            if (secaoSaude.isVisible() && pode(SAUDE_ALTERAR)) {
+                saude = saudeAtual==null ? new Saude() : saudeAtual;
                 saude.setUbsReferencia(texto(txtUbs,120,"UBS"));
                 saude.setUsoSpa(chkSpa.isSelected());
                 saude.setSubstanciasUtilizadas(chkSpa.isSelected() ? texto(txtSpa,90,"Substâncias") : null);
-                a.setObservacoes(txtObservacoes.getText()==null ? "" : txtObservacoes.getText().trim());
-                a.setPiaEnviado(chkPiaEnviado.isSelected());
-                adolescenteDAO.salvarCadastro(a,social,saude,et,edicao,alterarSituacao);
-            } else {
-                adolescenteDAO.salvarDadosOperacionais(a, et, edicao);
             }
+            if (atualizarNotas) a.setObservacoes(txtObservacoes.getText()==null ? "" : txtObservacoes.getText().trim());
+            if (atualizarPia) a.setPiaEnviado(chkPiaEnviado.isSelected());
+            adolescenteDAO.salvarCadastroParcial(a, social, saude, pode(EDUCACAO_ALTERAR) ? et : null, edicao,
+                    alterarSituacao, atualizarNotas, atualizarPia);
             mostrarAlerta(Alert.AlertType.INFORMATION,"Cadastro salvo","Dados salvos com sucesso.");
             abrirPerfil(event,a.getCpf());
 

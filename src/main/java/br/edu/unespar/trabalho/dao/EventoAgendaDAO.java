@@ -19,13 +19,14 @@ public class EventoAgendaDAO {
         exigir(AGENDA_EDITAR); return salvar(evento,true); }
 
     private boolean salvar(EventoAgenda e,boolean edicao) {
-        boolean alterarNotas = pode(SIGILOSO_ALTERAR);
-        if (!alterarNotas && e.getObservacoes() != null && !e.getObservacoes().isBlank()) exigir(SIGILOSO_ALTERAR);
-
         if(!edicao) e.validar();
         try(Connection c=ConnectionFactory.getConnection()) {
             c.setAutoCommit(false);
             try {
+                var permissoes = exigirEmTransacao(c, edicao ? AGENDA_EDITAR : AGENDA_CADASTRAR);
+                boolean alterarNotas = permissoes.contains(SIGILOSO_ALTERAR);
+                if (!alterarNotas && e.getObservacoes() != null && !e.getObservacoes().isBlank())
+                    throw new br.edu.unespar.trabalho.service.AcessoNegadoException();
                 // Pessoas compartilhadas serializam a verificação e a gravação de horários.
                 try(PreparedStatement s=c.prepareStatement("SELECT cpf FROM Pessoa WHERE cpf IN (?,?) ORDER BY cpf FOR UPDATE")) {
                     s.setObject(1,e.getCpfAdolescente()); s.setObject(2,e.getCpfEquipe()); s.executeQuery().close();
@@ -48,12 +49,13 @@ public class EventoAgendaDAO {
                         try(ResultSet r=s.executeQuery()) { if(r.next()) throw new IllegalArgumentException("O adolescente ou técnico já tem um compromisso agendado nesse horário."); }
                     }
                 }
-                String sql=edicao ? "UPDATE EventoAgenda SET titulo=?,tipo=?,data_evento=?,hora_inicio=?,hora_fim=?,local_evento=?,observacoes=" + (alterarNotas ? "?" : "COALESCE(?,observacoes)") + ",status=?,cpf_adolescente=?,cpf_equipe=? WHERE id_evento=? RETURNING id_evento"
+                String sql=edicao ? "UPDATE EventoAgenda SET titulo=?,tipo=?,data_evento=?,hora_inicio=?,hora_fim=?,local_evento=?,observacoes=COALESCE(?,observacoes),status=?,cpf_adolescente=?,cpf_equipe=? WHERE id_evento=? RETURNING id_evento"
                         : "INSERT INTO EventoAgenda(titulo,tipo,data_evento,hora_inicio,hora_fim,local_evento,observacoes,status,cpf_adolescente,cpf_equipe) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id_evento";
                 try(PreparedStatement s=c.prepareStatement(sql)) {
                     s.setString(1,e.getTitulo().trim()); s.setString(2,e.getTipo().name()); s.setObject(3,e.getData());
                     s.setObject(4,e.getHoraInicio()); s.setObject(5,e.getHoraFim()); s.setString(6,e.getLocal()==null?"":e.getLocal().trim());
-                    s.setString(7,edicao && !alterarNotas ? null : e.getObservacoes()==null?"":e.getObservacoes().trim()); s.setString(8,e.getStatus().name());
+                    String notas = alterarNotas && e.getObservacoes() != null ? e.getObservacoes().trim() : null;
+                    s.setString(7,!edicao && notas == null ? "" : notas); s.setString(8,e.getStatus().name());
                     s.setObject(9,e.getCpfAdolescente()); s.setObject(10,e.getCpfEquipe());
                     if(edicao) s.setInt(11,e.getIdEvento());
                     try(ResultSet r=s.executeQuery()) {
@@ -67,13 +69,16 @@ public class EventoAgendaDAO {
     }
 
     public List<EventoAgenda> listar(LocalDate inicio,LocalDate fim) {
-        exigir(AGENDA_CONSULTAR);
-
+        var permissoes = permissoesDaConsulta(AGENDA_CONSULTAR);
         List<EventoAgenda> eventos=new ArrayList<>();
-        String notas = pode(SIGILOSO_CONSULTAR) ? "e.observacoes" : "''::text AS observacoes";
+        boolean dadosAdolescente = permissoes.contains(ADOLESCENTE_CONSULTAR);
+        String notas = permissoes.contains(SIGILOSO_CONSULTAR) ? "e.observacoes" : "''::text AS observacoes";
+        String adolescente = dadosAdolescente ? "e.cpf_adolescente,a.nome_completo AS nome_adolescente"
+                : "NULL::bigint AS cpf_adolescente,NULL::text AS nome_adolescente";
         String sql="SELECT e.id_evento,e.titulo,e.tipo,e.status,e.data_evento,e.hora_inicio,e.hora_fim,e.local_evento,"
-                + "e.cpf_adolescente,e.cpf_equipe,"+notas+",a.nome_completo AS nome_adolescente,t.nome_completo AS nome_tecnico FROM EventoAgenda e "
-                + "LEFT JOIN Pessoa a ON a.cpf=e.cpf_adolescente LEFT JOIN Pessoa t ON t.cpf=e.cpf_equipe "
+                + adolescente+",e.cpf_equipe,"+notas+",t.nome_completo AS nome_tecnico FROM EventoAgenda e "
+                + (dadosAdolescente ? "LEFT JOIN Pessoa a ON a.cpf=e.cpf_adolescente " : "")
+                + "LEFT JOIN Pessoa t ON t.cpf=e.cpf_equipe "
                 + "WHERE data_evento BETWEEN ? AND ? ORDER BY data_evento,hora_inicio,id_evento";
         try(Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement(sql)) {
             s.setObject(1,inicio); s.setObject(2,fim);
@@ -92,8 +97,12 @@ public class EventoAgendaDAO {
     public boolean excluir(int id) {
         exigir(AGENDA_EXCLUIR);
 
-        try(Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement("DELETE FROM EventoAgenda WHERE id_evento=?")) {
-            s.setInt(1,id); return s.executeUpdate()==1;
+        try(Connection c=ConexaoEscrita.abrir(AGENDA_EXCLUIR);
+            PreparedStatement s=c.prepareStatement("DELETE FROM EventoAgenda WHERE id_evento=?")) {
+            s.setInt(1,id);
+            boolean excluiu = s.executeUpdate() == 1;
+            c.commit();
+            return excluiu;
         } catch(SQLException ex) { throw new IllegalStateException("Não foi possível excluir o compromisso.",ex); }
     }
 }

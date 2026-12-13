@@ -206,6 +206,10 @@ public class DetalhesAdolescenteController {
     public void initialize() {
         exigir(ADOLESCENTE_CONSULTAR);
         br.edu.unespar.trabalho.util.ApresentacaoAcesso.aplicar(btnAbaPia,PIA_CONSULTAR);
+        br.edu.unespar.trabalho.util.ApresentacaoAcesso.aplicar(btnAbaMedida,MEDIDA_CONSULTAR);
+        br.edu.unespar.trabalho.util.ApresentacaoAcesso.aplicar(btnAbaFrequencia,FREQUENCIA_CONSULTAR);
+        alternar(btnAbaFamilia, pode(FAMILIA_CONSULTAR) || pode(SOCIAL_CONSULTAR) || pode(SAUDE_CONSULTAR));
+        br.edu.unespar.trabalho.util.ApresentacaoAcesso.aplicar(btnCorrigirFrequencia,FREQUENCIA_EDITAR);
         br.edu.unespar.trabalho.util.ApresentacaoAcesso.aplicar(btnDefinirReferencia, REFERENCIA_DEFINIR);
         btnEditarMedida.setText(pode(MEDIDA_ENCERRAR) ? "Editar / encerrar" : "Editar medida");
         dpFimMedida.setDisable(!pode(MEDIDA_ENCERRAR));
@@ -326,7 +330,7 @@ public class DetalhesAdolescenteController {
     private DadosPessoais consultarDadosPessoais(long cpf) {
         var cadastro = adolescenteDAO.buscarPorCpf(cpf);
         if (cadastro==null) throw new IllegalArgumentException("Adolescente não encontrado.");
-        var estudo = new EducacaoTrabalhoDAO().buscarPorCpf(cpf);
+        var estudo = pode(EDUCACAO_CONSULTAR) ? new EducacaoTrabalhoDAO().buscarPorCpf(cpf) : null;
         boolean acessoSaude = pode(SAUDE_CONSULTAR);
         Saude saude = acessoSaude ? saudeDAO.buscarPorCpf(cpf) : null;
         return new DadosPessoais(cadastro,estudo,saude,acessoSaude,pode(SIGILOSO_CONSULTAR));
@@ -415,11 +419,16 @@ public class DetalhesAdolescenteController {
         if (m==null) return;
         lblMedidaTipo.setText(m.getTipoMedida().getDescricao());
         lblMedidaInicio.setText(m.getDataInicio().format(FORMATO_DATA)+(m.getDataFim()==null?"":" · encerrada em "+m.getDataFim().format(FORMATO_DATA)));
-        lblMedidaDuracao.setText(m.isPSC()?medidaDAO.consultarHorasDaMedida(m.getIdMedida(),LocalDate.now())+" de "+m.getDuracaoHoras()+" horas cumpridas":m.getDuracaoMeses()+" meses");
+        lblMedidaDuracao.setText(m.isPSC()
+                ? (pode(HORAS_PSC_CONSULTAR)
+                    ? medidaDAO.consultarHorasDaMedida(m.getIdMedida(),LocalDate.now())+" de "+m.getDuracaoHoras()+" horas cumpridas"
+                    : m.getDuracaoHoras()+" horas previstas")
+                : m.getDuracaoMeses()+" meses");
         lblMedidaReincidencia.setText(m.isReincidencia()?"Sim":"Não"); lblMedidaHistorico.setText(Formatadores.textoOuTraco(m.getHistoricoInfracional()));
     }
 
     @FXML public void novaMedida() {
+        exigir(MEDIDA_CADASTRAR);
         idMedidaEdicao=null; cmbTipoMedida.setValue(null); dpInicioMedida.setValue(null); dpFimMedida.setValue(null);
         txtDuracao.clear(); txtHistorico.clear(); chkReincidencia.setSelected(false); alternar(boxMedidaForm,true);
     }
@@ -453,8 +462,11 @@ public class DetalhesAdolescenteController {
 
     @FXML
     public void mostrarAba(ActionEvent event) {
-        if(event.getSource()==btnAbaPia) exigir(PIA_CONSULTAR);
         Object origem = event.getSource();
+        if (origem == btnAbaMedida) exigir(MEDIDA_CONSULTAR);
+        if (origem == btnAbaFrequencia) exigir(FREQUENCIA_CONSULTAR);
+        if (origem == btnAbaPia) exigir(PIA_CONSULTAR);
+        if (origem == btnAbaFamilia && !pode(SOCIAL_CONSULTAR) && !pode(SAUDE_CONSULTAR)) exigir(FAMILIA_CONSULTAR);
         if (origem == btnAbaDados) ativarAba(btnAbaDados, paneDados);
         else if (origem == btnAbaMedida) ativarAba(btnAbaMedida, paneMedida);
         else if (origem == btnAbaFrequencia) ativarAba(btnAbaFrequencia, paneFrequencia);
@@ -647,6 +659,7 @@ public class DetalhesAdolescenteController {
 
     private DadosFrequencia consultarFrequencia(long cpf, YearMonth mes) {
         List<Frequencia> registros = frequenciaDAO.listar(cpf,mes.atDay(1),mes.atEndOfMonth());
+        if (!pode(MEDIDA_CONSULTAR)) return new DadosFrequencia(mes, registros, List.of(), List.of());
         List<MedidaSocioeducativa> medidas = medidaDAO.listarPorAdolescente(cpf);
         LocalDate hoje = LocalDate.now();
         LocalDate inicioGeral = medidas.stream().map(MedidaSocioeducativa::getDataInicio)
@@ -675,7 +688,7 @@ public class DetalhesAdolescenteController {
         boolean temPsc=resumoMes.getMedidasDoMes().stream().anyMatch(MedidaSocioeducativa::isPSC);
         boolean temLa=resumoMes.getMedidasDoMes().stream().anyMatch(MedidaSocioeducativa::isLA);
         lblFreqMeses.setText(resumoMes.getMeses().isBlank()?"-":resumoMes.getMeses());
-        alternar(cardFreqHoras,temPsc);
+        alternar(cardFreqHoras,temPsc && pode(HORAS_PSC_CONSULTAR));
         alternar(cardFreqMeses,temLa);
         listaFrequenciaPerfil.setItems(FXCollections.observableArrayList(registros));
         registrosFrequenciaGeral=dados.historico();
@@ -694,6 +707,7 @@ public class DetalhesAdolescenteController {
 
     private void exibirFrequenciaGeral() {
         boxFrequenciaGeral.getChildren().clear();
+        if (!pode(MEDIDA_CONSULTAR)) return;
         MedidaSocioeducativa selecionada=cmbMedidaFrequenciaGeral.getValue();
         List<MedidaSocioeducativa> medidas=selecionada==null ? medidasFrequenciaGeral.stream()
                 .filter(m->m.vigenteEm(LocalDate.now())).toList() : List.of(selecionada);
@@ -763,8 +777,9 @@ public class DetalhesAdolescenteController {
 
     private void carregarAbaFamilia() {
         boxResponsaveis.getChildren().clear();
-        List<Responsavel> responsaveis = responsavelDAO.listarResponsaveis(cpfAtual);
-        if (responsaveis.isEmpty()) {
+        boolean familia = pode(FAMILIA_CONSULTAR);
+        List<Responsavel> responsaveis = familia ? responsavelDAO.listarResponsaveis(cpfAtual) : List.of();
+        if (familia && responsaveis.isEmpty()) {
             boxResponsaveis.getChildren().add(textoVazio("Nenhum responsável cadastrado."));
         }
         for (Responsavel r : responsaveis) {
@@ -776,13 +791,13 @@ public class DetalhesAdolescenteController {
                     try { responsavelDAO.desvincular(cpfAtual,r.getCpf()); carregarAbaFamilia(); } catch(RuntimeException ex) { erroBanco(ex); }
                 }
             });
-            cartao.getChildren().add(editar);
+            if (pode(FAMILIA_ALTERAR)) cartao.getChildren().add(editar);
             if (pode(FAMILIA_REMOVER)) cartao.getChildren().add(remover); boxResponsaveis.getChildren().add(cartao);
         }
 
         boxComposicao.getChildren().clear();
-        List<ComposicaoFamiliar> familiares = composicaoDAO.listarPorAdolescente(cpfAtual);
-        if (familiares.isEmpty()) {
+        List<ComposicaoFamiliar> familiares = familia ? composicaoDAO.listarPorAdolescente(cpfAtual) : List.of();
+        if (familia && familiares.isEmpty()) {
             boxComposicao.getChildren().add(textoVazio("Nenhum familiar cadastrado."));
         }
         for (ComposicaoFamiliar f : familiares) {
@@ -797,7 +812,7 @@ public class DetalhesAdolescenteController {
                     try { composicaoDAO.excluir(f.getIdComposicaoFamiliar(),cpfAtual); carregarAbaFamilia(); } catch(RuntimeException ex) { erroBanco(ex); }
                 }
             });
-            cartao.getChildren().add(editar);
+            if (pode(FAMILIA_ALTERAR)) cartao.getChildren().add(editar);
             if (pode(FAMILIA_REMOVER)) cartao.getChildren().add(remover); boxComposicao.getChildren().add(cartao);
         }
 
@@ -1059,7 +1074,7 @@ public class DetalhesAdolescenteController {
             f.setProfissao(nuloSeVazio(txtProfissao.getText()));
             f.setCpfAdolescente(cpfAtual);
 
-            if (existente==null ? composicaoDAO.inserir(f) : composicaoDAO.atualizar(f)) {
+            if (existente==null ? composicaoDAO.inserir(f) : composicaoDAO.atualizar(f, !txtRenda.isDisabled())) {
                 carregarAbaFamilia();
             } else {
                 mostrarAlerta(Alert.AlertType.ERROR, "Erro ao salvar", "Não foi possível salvar o familiar.");

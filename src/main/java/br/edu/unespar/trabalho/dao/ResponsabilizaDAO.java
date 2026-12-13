@@ -26,6 +26,7 @@ public class ResponsabilizaDAO {
 
             conn.setAutoCommit(false);
             try {
+                AutorizacaoService.exigirEmTransacao(conn, FAMILIA_ALTERAR);
                 try (PreparedStatement adolescente=conn.prepareStatement("SELECT 1 FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
                     adolescente.setLong(1,vinculo.getCpfAdolescente());
                     try (var resultado=adolescente.executeQuery()) {

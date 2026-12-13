@@ -23,7 +23,8 @@ public class AuthServiceImpl implements AuthService {
                     usuario.getLogin(),
                     usuario.getNomeCompleto(),
                     usuario.getCargoFuncao(),
-                    usuario.getNivelAcesso(), usuario.getVersaoSessao()
+                    usuario.getNivelAcesso(), usuario.getVersaoSessao(),
+                    PoliticaPermissoes.efetivas(usuario.getNivelAcesso(), usuario.getPermissoesIndividuais())
             );
         }
 

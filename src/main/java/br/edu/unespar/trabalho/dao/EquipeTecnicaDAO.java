@@ -3,12 +3,14 @@ package br.edu.unespar.trabalho.dao;
 import br.edu.unespar.trabalho.model.*;
 import br.edu.unespar.trabalho.service.AutorizacaoService;
 import br.edu.unespar.trabalho.service.AcessoNegadoException;
+import br.edu.unespar.trabalho.service.PoliticaPermissoes;
 import br.edu.unespar.trabalho.util.*;
 import java.sql.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import static br.edu.unespar.trabalho.model.Operacao.*;
 
 /** Persistência de contas, autenticação e preservação dos vínculos profissionais. */
@@ -22,12 +24,15 @@ public class EquipeTecnicaDAO {
         if (login == null || senha == null || ValidacaoFormulario.tamanho(login.strip())>100
                 || senha.length()>Senhas.MAXIMO_AUTENTICACAO) return null;
         try (Connection c = ConnectionFactory.getConnection(); PreparedStatement s = c.prepareStatement(
-                "SELECT " + CAMPOS + ",e.senha,e.senha_formato" + ORIGEM + "WHERE lower(btrim(e.login))=?")) {
+                "SELECT " + CAMPOS + ",e.senha,e.senha_formato" + PermissaoIndividualDAO.PROJECAO
+                        + ORIGEM + "WHERE lower(btrim(e.login))=?")) {
             s.setString(1, normalizarLogin(login));
             try (ResultSet r = s.executeQuery()) {
                 if (!r.next() || !r.getBoolean("ativo") || !"PBKDF2".equals(r.getString("senha_formato"))
                         || !Senhas.verificar(senha, r.getString("senha"))) return null;
-                return mapear(r);
+                EquipeTecnica membro = mapear(r);
+                membro.setPermissoesIndividuais(PermissaoIndividualDAO.mapear(r));
+                return membro;
             }
         } catch (SQLException e) { throw falha(e); }
     }
@@ -89,25 +94,41 @@ public class EquipeTecnicaDAO {
     public EquipeTecnica buscarPorCpf(long cpf) {
         AutorizacaoService.exigir(EQUIPE_CONSULTAR);
         try (Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement(
-                "SELECT " + CAMPOS_CADASTRO + ORIGEM + "WHERE p.cpf=?")) {
+                "SELECT " + CAMPOS_CADASTRO + PermissaoIndividualDAO.PROJECAO + ORIGEM + "WHERE p.cpf=?")) {
             s.setLong(1,cpf);
-            try(ResultSet r=s.executeQuery()) { return r.next() ? mapearCadastro(r) : null; }
+            try(ResultSet r=s.executeQuery()) {
+                if (!r.next()) return null;
+                EquipeTecnica membro = mapearCadastro(r);
+                membro.setPermissoesIndividuais(PermissaoIndividualDAO.mapear(r));
+                return membro;
+            }
         } catch(SQLException e) { throw falha(e); }
     }
 
-    public boolean inserir(EquipeTecnica membro) { return salvar(membro,false,false); }
-    public boolean atualizar(EquipeTecnica membro) { return salvar(membro,true,false); }
+    public boolean inserir(EquipeTecnica membro) { return inserir(membro, null); }
+    public boolean atualizar(EquipeTecnica membro) { return salvar(membro, true, false, null, null); }
+
+    public boolean inserir(EquipeTecnica membro, Map<Operacao, Boolean> personalizacao) {
+        return salvar(membro, false, false, personalizacao, null);
+    }
+
+    public boolean atualizar(EquipeTecnica membro, Map<Operacao, Boolean> personalizacao, long versaoFormulario) {
+        return salvar(membro, true, false, personalizacao, versaoFormulario);
+    }
 
     /** Instalação local: permitida apenas quando nenhuma conta existe. Nunca usada pela tela de login. */
     public boolean criarPrimeiroAdministrador(EquipeTecnica membro) {
         if (membro.getNivelAcesso()!=NivelAcesso.ADMINISTRADOR || !membro.isAtivo())
             throw new IllegalArgumentException("A primeira conta deve ser Administrador ativo.");
-        return salvar(membro,false,true);
+        return salvar(membro,false,true,null,null);
     }
 
-    private boolean salvar(EquipeTecnica m, boolean edicao, boolean inicial) {
+    private boolean salvar(EquipeTecnica m, boolean edicao, boolean inicial, Map<Operacao, Boolean> personalizacao,
+                           Long versaoFormulario) {
         if (!inicial) AutorizacaoService.exigir(USUARIO_GERENCIAR);
         validar(m);
+        var personalizacaoValidada = personalizacao == null ? null
+                : PoliticaPermissoes.validarPersonalizacao(m.getNivelAcesso(), personalizacao);
         String identificador = m.getIdentificadorProfissional();
         if (identificador != null) identificador = identificador.strip();
         boolean troca = m.getSenha()!=null && !m.getSenha().isEmpty();
@@ -122,7 +143,20 @@ public class EquipeTecnicaDAO {
                         r.next(); if(r.getInt(1)!=0) throw new IllegalStateException("Já existem contas; use a administração autenticada.");
                     }
                 } else exigirAdministradorAtual(c);
+                EquipeTecnicaDTO ator = inicial ? null : Sessao.getUsuarioLogado();
+                ContaAnterior anterior = edicao ? consultarContaAnterior(c, m.getCpf()) : null;
+                if (anterior != null && versaoFormulario != null && anterior.versao() != versaoFormulario)
+                    throw new IllegalArgumentException("A conta foi alterada por outro usuário. Reabra o cadastro.");
+                NivelAcesso perfilAnterior = anterior == null ? m.getNivelAcesso() : anterior.perfil();
+                var excecoesAnteriores = anterior == null ? Map.<Operacao, Boolean>of() : anterior.permissoes();
+                boolean trocouPerfil = perfilAnterior != m.getNivelAcesso();
+                var excecoesNovas = personalizacaoValidada != null ? personalizacaoValidada
+                        : trocouPerfil ? Map.<Operacao, Boolean>of() : excecoesAnteriores;
+                boolean mudouPermissoes = trocouPerfil || !excecoesAnteriores.equals(excecoesNovas);
                 if(edicao) protegerUltimoAdministrador(c,m.getCpf(),m.getNivelAcesso(),m.isAtivo());
+                if (mudouPermissoes && (ator == null || ator.getCpfEquipe() == m.getCpf()
+                        || !ator.getPermissoes().contains(PERMISSAO_INDIVIDUAL_GERENCIAR)))
+                    throw new AcessoNegadoException();
                 String pessoa=edicao ? "UPDATE Pessoa SET nome_completo=?,data_nascimento=?,contato=?,email=? WHERE cpf=?"
                         : "INSERT INTO Pessoa(nome_completo,data_nascimento,contato,email,cpf) VALUES(?,?,?,?,?)";
                 try(PreparedStatement s=c.prepareStatement(pessoa)) {
@@ -143,9 +177,25 @@ public class EquipeTecnicaDAO {
                     if(edicao) { s.setString(7,hash); s.setLong(8,m.getCpf()); } else s.setLong(7,m.getCpf());
                     if(s.executeUpdate()!=1) throw new IllegalArgumentException("Conta não encontrada.");
                 }
+                if (mudouPermissoes) PermissaoIndividualDAO.atualizar(c, ator.getCpfEquipe(), m.getCpf(),
+                        perfilAnterior, m.getNivelAcesso(), excecoesAnteriores, excecoesNovas);
                 c.commit(); return true;
             } catch(SQLException | RuntimeException e) { c.rollback(); throw e; }
         } catch(SQLException e) { throw falha(e); }
+    }
+
+    private record ContaAnterior(NivelAcesso perfil, long versao, Map<Operacao, Boolean> permissoes) { }
+
+    private ContaAnterior consultarContaAnterior(Connection conexao, long cpf) throws SQLException {
+        try (var consulta = conexao.prepareStatement("SELECT e.nivel_acesso,e.versao_sessao"
+                + PermissaoIndividualDAO.PROJECAO + " FROM EquipeTecnica e WHERE e.cpf_equipe=? FOR UPDATE OF e")) {
+            consulta.setLong(1, cpf);
+            try (var resultado = consulta.executeQuery()) {
+                if (!resultado.next()) throw new IllegalArgumentException("Conta não encontrada.");
+                return new ContaAnterior(NivelAcesso.fromCodigo(resultado.getString(1)),
+                        resultado.getLong(2), PermissaoIndividualDAO.mapear(resultado));
+            }
+        }
     }
 
     public boolean definirAtivo(long cpf, boolean ativo) {

@@ -3,8 +3,9 @@ package br.edu.unespar.trabalho.service;
 import br.edu.unespar.trabalho.model.*;
 import br.edu.unespar.trabalho.util.Sessao;
 import javafx.application.Platform;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.EnumSet;
-import static br.edu.unespar.trabalho.model.Operacao.*;
 
 /** Política central aprovada como decisão de projeto. Permissões indefinidas permanecem negadas. */
 public final class AutorizacaoService {
@@ -13,23 +14,6 @@ public final class AutorizacaoService {
     private static final long INTERVALO_INTERFACE_NANOS = 250_000_000L;
     private static EquipeTecnicaDTO usuarioValidadoNaInterface;
     private static long instanteValidacao;
-
-    private static final EnumSet<Operacao> TECNICA = EnumSet.of(
-            PAINEL_CONSULTAR, ADOLESCENTE_CONSULTAR, ADOLESCENTE_CADASTRAR, ADOLESCENTE_EDITAR,
-            ADOLESCENTE_EXCLUIR, ADOLESCENTE_SITUACAO_ALTERAR, REFERENCIA_DEFINIR,
-            FAMILIA_CONSULTAR, FAMILIA_ALTERAR, FAMILIA_REMOVER, FAMILIA_PESSOA_COMPARTILHADA_ALTERAR,
-            SOCIAL_CONSULTAR, SOCIAL_ALTERAR, SAUDE_CONSULTAR, SAUDE_ALTERAR,
-            EDUCACAO_CONSULTAR, EDUCACAO_ALTERAR, SIGILOSO_CONSULTAR, SIGILOSO_ALTERAR,
-            MEDIDA_CONSULTAR, MEDIDA_CADASTRAR, MEDIDA_EDITAR, MEDIDA_ENCERRAR,
-            FREQUENCIA_CONSULTAR, FREQUENCIA_REGISTRAR, FREQUENCIA_EDITAR, FREQUENCIA_EXCLUIR,
-            HORAS_PSC_CONSULTAR, HORAS_PSC_REGISTRAR, FREQUENCIA_JUSTIFICATIVA_CONSULTAR,
-            FREQUENCIA_JUSTIFICATIVA_ALTERAR, ATIVIDADE_GERENCIAR,
-            AGENDA_CONSULTAR, AGENDA_CADASTRAR, AGENDA_EDITAR, AGENDA_EXCLUIR,
-            PIA_CONSULTAR, PIA_ALTERAR, DOCUMENTO_CONSULTAR, DOCUMENTO_ALTERAR,
-            RELATORIO_OPERACIONAL_GERAR, RELATORIO_CONSULTAR, RELATORIO_ALTERAR,
-            RELATORIO_EXCLUIR, RELATORIO_EXPORTAR, SENHA_PROPRIA_ALTERAR);
-    private static final EnumSet<Operacao> EDUCADOR = EnumSet.of(
-            FREQUENCIA_CONSULTAR, FREQUENCIA_REGISTRAR, SENHA_PROPRIA_ALTERAR);
 
     public static boolean pode(Operacao operacao) {
         return pode(operacao, null);
@@ -42,12 +26,8 @@ public final class AutorizacaoService {
     }
 
     private static boolean permitido(EquipeTecnicaDTO usuario, Operacao operacao, ContextoAcesso contexto) {
-        if (usuario.getPerfil() == NivelAcesso.ADMINISTRADOR) return true;
-        return switch (usuario.getPerfil()) {
-            case EQUIPE_TECNICA -> TECNICA.contains(operacao);
-            case EDUCADOR -> (contexto == null || !contexto.sigiloso()) && EDUCADOR.contains(operacao);
-            default -> false;
-        };
+        return usuario.getPermissoes().contains(operacao)
+                && (usuario.getPerfil() != NivelAcesso.EDUCADOR || contexto == null || !contexto.sigiloso());
     }
 
     public static void exigir(Operacao operacao) { exigir(operacao, null); }
@@ -69,10 +49,36 @@ public final class AutorizacaoService {
         EquipeTecnicaDTO usuario = Sessao.getUsuarioLogado();
         if (usuario==null || usuario.getPerfil()==null || !Sessao.validarContaAtual()
                 || Sessao.getUsuarioLogado()!=usuario) throw new AcessoNegadoException();
-        EnumSet<Operacao> permissoes = EnumSet.noneOf(Operacao.class);
-        for (Operacao operacao : Operacao.values()) {
-            if (permitido(usuario,operacao,null)) permissoes.add(operacao);
+        return permissoesObrigatorias(usuario, obrigatorias);
+    }
+
+    /**
+     * Serializa a gravação com a atualização da versão da conta. O DAO deve
+     * chamar depois de iniciar a transação e antes de bloquear os dados de negócio.
+     */
+    public static EnumSet<Operacao> exigirEmTransacao(Connection conexao, Operacao... obrigatorias) throws SQLException {
+        var usuario = Sessao.getUsuarioLogado();
+        if (conexao.getAutoCommit() || usuario == null || usuario.getPerfil() == null)
+            throw new AcessoNegadoException();
+        var permissoes = permissoesObrigatorias(usuario, obrigatorias);
+        try (var comando = conexao.prepareStatement("""
+                SELECT cpf_equipe FROM EquipeTecnica
+                WHERE cpf_equipe=? AND ativo AND versao_sessao=? AND nivel_acesso=? AND senha_formato='PBKDF2'
+                FOR SHARE
+                """)) {
+            comando.setLong(1, usuario.getCpfEquipe());
+            comando.setLong(2, usuario.getVersaoSessao());
+            comando.setString(3, usuario.getPerfil().getCodigo());
+            try (var resultado = comando.executeQuery()) {
+                if (!resultado.next() || Sessao.getUsuarioLogado() != usuario) throw new AcessoNegadoException();
+            }
         }
+        return permissoes;
+    }
+
+    private static EnumSet<Operacao> permissoesObrigatorias(EquipeTecnicaDTO usuario, Operacao... obrigatorias) {
+        var permissoes = EnumSet.noneOf(Operacao.class);
+        permissoes.addAll(usuario.getPermissoes());
         for (Operacao operacao : obrigatorias) {
             if (!permissoes.contains(operacao)) throw new AcessoNegadoException();
         }

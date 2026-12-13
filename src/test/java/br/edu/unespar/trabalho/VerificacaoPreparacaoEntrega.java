@@ -34,7 +34,7 @@ public class VerificacaoPreparacaoEntrega {
             try {
                 System.setProperty("casa.db.url",url+"?currentSchema="+schema);
                 try(Connection c=ConnectionFactory.getConnection(); Statement ddl=c.createStatement()) {
-                    for(String arquivo:List.of("src/test/resources/schema_original.sql","sql/ajustes_cadastro_frequencia.sql","sql/agenda.sql","sql/relatorios_acompanhamento.sql","sql/usuarios_seguranca.sql","sql/desligamento_institucional.sql","sql/identificador_profissional.sql"))
+                    for(String arquivo:List.of("src/test/resources/schema_original.sql","sql/ajustes_cadastro_frequencia.sql","sql/agenda.sql","sql/relatorios_acompanhamento.sql","sql/usuarios_seguranca.sql","sql/desligamento_institucional.sql","sql/identificador_profissional.sql","sql/permissoes_individuais.sql"))
                         ddl.execute(Files.readString(Path.of(arquivo)));
                     if (somenteUsabilidade) {
                         ddl.execute("INSERT INTO Pessoa(cpf,nome_completo,data_nascimento) VALUES(10000000001,'Adolescente fictício','2009-02-28')");
@@ -291,12 +291,9 @@ public class VerificacaoPreparacaoEntrega {
             frequenciaRelatorio.setText(textoFrequencia);
             descumprimento.setText("Sem descumprimento no cenário fictício.");
             processo.setText("Processo fictício 001");
-            Path temporario = Files.createTempFile("exportacao-casa-",".txt");
-            try {
-                relatorios.exportarPara(temporario);
-                verificar(Files.readString(temporario).contains("Processo fictício 001")
-                        && !processo.getPseudoClassStates().contains(pendente), "exportação funciona após preencher as pendências");
-            } finally { Files.deleteIfExists(temporario); }
+            verificar(relatorios.prepararRelatorioParaImpressao().getCampo(RelatorioAcompanhamento.Campo.PROCESSO)
+                            .equals("Processo fictício 001") && !processo.getPseudoClassStates().contains(pendente),
+                    "preparação para impressão funciona após preencher as pendências");
             relatorios.salvarAtualizacaoRelatorio();
             var salvo=new RelatorioAcompanhamentoDAO().listar().getFirst();
             verificar(salvo.getCampo(RelatorioAcompanhamento.Campo.HORAS).contains("2h cumpridas no mês"),

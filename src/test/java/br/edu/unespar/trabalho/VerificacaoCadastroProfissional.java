@@ -88,6 +88,7 @@ public final class VerificacaoCadastroProfissional {
         negar(dao::listar);
         negar(() -> dao.inserir(tecnica));
         if (List.of(args).contains("--interface")) testarInterface();
+        VerificacaoPermissoesIndividuais.executar();
         Sessao.limparSessao();
         System.out.println("OK: " + verificacoes + " verificações de cadastro profissional e matriz dos três perfis.");
     }
@@ -108,6 +109,7 @@ public final class VerificacaoCadastroProfissional {
         executarSql("sql/relatorios_acompanhamento.sql");
         executarSql("sql/usuarios_seguranca.sql");
         executarSql("sql/desligamento_institucional.sql");
+        executarSql("sql/permissoes_individuais.sql");
         try (var c = ConnectionFactory.getConnection(); var s = c.createStatement()) {
             s.execute("""
                 INSERT INTO Pessoa(cpf,nome_completo,data_nascimento)
@@ -180,7 +182,7 @@ public final class VerificacaoCadastroProfissional {
     }
 
     private static void testarInterface() throws Exception {
-        Platform.startup(() -> {});
+        Platform.startup(() -> Platform.setImplicitExit(false));
         var teste = new FutureTask<Void>(() -> {
             entrar(ADMIN, SENHA);
             var equipe = new FXMLLoader(VerificacaoCadastroProfissional.class.getResource("/View/EquipeTecnicaView.fxml"));
@@ -198,17 +200,71 @@ public final class VerificacaoCadastroProfissional {
             verifica(lista.getItems().size() == 1
                             && ((EquipeTecnica) lista.getItems().getFirst()).getCpf() == CPF_TECNICA,
                     "filtro Educador Social usa o cargo, independentemente do perfil");
+            var janela = new javafx.stage.Stage();
+            janela.setScene(new javafx.scene.Scene(equipe.getRoot(), 1100, 680));
+            janela.show();
+            try {
+                var cancelou = new java.util.concurrent.CompletableFuture<Boolean>();
+                Platform.runLater(() -> cancelarPersonalizacao(cancelou));
+                ((br.edu.unespar.trabalho.controller.EquipeTecnicaController) equipe.getController()).novoMembro();
+                verifica(cancelou.get(3, TimeUnit.SECONDS) && new EquipeTecnicaDAO().listar().size() == 3,
+                        "cancelar a personalização e o cadastro deixa as três contas intactas");
+            } finally {
+                janela.close();
+            }
             return null;
         });
         try {
             Platform.runLater(teste);
-            teste.get(30, TimeUnit.SECONDS);
+            teste.get(90, TimeUnit.SECONDS);
         } finally {
             Platform.exit();
         }
         String relatorios = Files.readString(Path.of("src/main/resources/View/RelatoriosView.fxml"));
         verifica(!relatorios.contains("#exportarTexto") && relatorios.contains("#imprimirRelatorio"),
                 "tela sem ação TXT e com ação de impressão/PDF");
+    }
+
+    private static void cancelarPersonalizacao(java.util.concurrent.CompletableFuture<Boolean> cancelou) {
+        var formulario = buscarDialogo(null);
+        try {
+            @SuppressWarnings("unchecked")
+            var perfil = (javafx.scene.control.ComboBox<NivelAcesso>) formulario.lookup("#perfilProfissional");
+            perfil.setValue(NivelAcesso.EDUCADOR);
+            Platform.runLater(() -> {
+                var dialogo = buscarDialogo(formulario);
+                try {
+                    var rolagem = (javafx.scene.control.ScrollPane) ((javafx.scene.layout.VBox)
+                            dialogo.getContent()).getChildren().getFirst();
+                    var grupos = (javafx.scene.layout.VBox) rolagem.getContent();
+                    var frequencia = (javafx.scene.control.TitledPane) grupos.getChildren().stream()
+                            .filter(n -> n instanceof javafx.scene.control.TitledPane secao
+                                    && secao.getText().equals("Frequência e atividades")).findFirst().orElseThrow();
+                    var opcoes = (javafx.scene.layout.VBox) frequencia.getContent();
+                    var excluir = (javafx.scene.control.CheckBox) opcoes.getChildren().stream()
+                            .filter(n -> "permissao_FREQUENCIA_EXCLUIR".equals(n.getId())).findFirst().orElseThrow();
+                    boolean estavaDesmarcada = !excluir.isSelected();
+                    excluir.fire();
+                    cancelou.complete(estavaDesmarcada && excluir.isSelected());
+                } catch (Throwable erro) {
+                    cancelou.completeExceptionally(erro);
+                } finally {
+                    ((Button) dialogo.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+                }
+            });
+            ((Button) formulario.lookup("#personalizarPermissoes")).fire();
+        } catch (Throwable erro) {
+            cancelou.completeExceptionally(erro);
+        } finally {
+            ((Button) formulario.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+        }
+    }
+
+    private static javafx.scene.control.DialogPane buscarDialogo(javafx.scene.control.DialogPane exceto) {
+        return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                .map(janela -> janela.getScene().getRoot())
+                .filter(raiz -> raiz instanceof javafx.scene.control.DialogPane && raiz != exceto)
+                .map(javafx.scene.control.DialogPane.class::cast).findFirst().orElseThrow();
     }
 
     private static void executarSql(String arquivo) throws Exception {

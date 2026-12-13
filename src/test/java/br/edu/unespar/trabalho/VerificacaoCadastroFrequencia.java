@@ -462,14 +462,13 @@ public class VerificacaoCadastroFrequencia {
             verifica(!new FrequenciaMensalDAO().listar(JANEIRO).isEmpty(),"educador consulta frequência por projeções operacionais");
             var dia = LocalDate.of(2025,1,7);
             var limitada = new FrequenciaDAO().listar(CPF,dia,dia).getFirst();
-            verifica(limitada.getObservacoes()==null && limitada.getIdMedida()==null && limitada.getHorasContabilizadas()==0,
-                    "Educador vê o status sem justificativa, medida ou horas na consulta direta");
-            rejeita(SecurityException.class,()->mdao.listarParaFrequencia(CPF),"Educador não consulta medidas pela planilha");
+            verifica(limitada.getObservacoes()==null,"Educador vê o lançamento sem o texto da justificativa");
+            rejeita(SecurityException.class,()->mdao.listarParaFrequencia(CPF),"Educador não consulta histórico detalhado de medidas");
             rejeita(SecurityException.class,()->new AdolescenteDAO().buscarPorCpf(CPF),"educador não consulta prontuário");
             Frequencia f=frequencia(1,null,LocalDate.now(),StatusPresenca.PRESENTE,2);
-            rejeita(SecurityException.class,()->new FrequenciaDAO().registrar(f),"educador não registra horas");
+            rejeita(IllegalArgumentException.class,()->new FrequenciaDAO().registrar(f),"educador não registra horas sem vincular PSC");
             rejeita(SecurityException.class,()->new FrequenciaDAO().excluir(f),"educador não exclui frequência");
-            rejeita(SecurityException.class,()->freq.atualizar(protegida),"educador não corrige frequência");
+            verifica(freq.atualizar(limitada), "educador corrige lançamento existente preservando a justificativa oculta");
             rejeita(SecurityException.class,()->freq.listarParaRelatorioOperacional(CPF,JANEIRO),"educador não gera relatório");
             var faltaEducador = frequencia(1,null,LocalDate.of(2025,1,7),StatusPresenca.FALTA_JUSTIFICADA,0);
             faltaEducador.setCpfAdolescente(novo.getCpf()); faltaEducador.setObservacoes("Motivo informado");
@@ -1020,10 +1019,12 @@ public class VerificacaoCadastroFrequencia {
                                 && salvo.getCampo(RelatorioAcompanhamento.Campo.PROCESSO).contains("2025"),"rascunho de relatório persiste dados revisados e competência");
                         ((TextField)root.lookup("#campoFILIACAO")).setText("Filiação revisada pela equipe"); relatorios.salvarAtualizacaoRelatorio();
                         verifica(rdao.listar().size()==1 && rdao.listar().getFirst().getCampo(RelatorioAcompanhamento.Campo.FILIACAO).equals("Filiação revisada pela equipe"),"editar rascunho atualiza o banco sem duplicar relatório");
-                        relatorios.exportarPara(Path.of("target/verificacao/relatorio-acompanhamento.txt"));
-                        String textoExportado=Files.readString(Path.of("target/verificacao/relatorio-acompanhamento.txt"));
-                        verifica(textoExportado.contains("Filiação revisada pela equipe") && textoExportado.contains("0000000-00.2025.8.16.0000")
-                                && textoExportado.contains("06/01/2025") && textoExportado.contains("Acordo de comparecimento"),"exportação TXT preserva os dados revisados e as duas seções em UTF-8");
+                        var preparado=relatorios.prepararRelatorioParaImpressao();
+                        verifica(preparado.getCampo(RelatorioAcompanhamento.Campo.FILIACAO).equals("Filiação revisada pela equipe")
+                                && preparado.getCampo(RelatorioAcompanhamento.Campo.PROCESSO).contains("0000000-00.2025.8.16.0000")
+                                && preparado.getRegistroFrequencia().contains("06/01/2025")
+                                && preparado.getDescumprimento().contains("Acordo de comparecimento"),
+                                "modelo para impressão preserva os dados revisados e as duas seções");
                         fecharProximoDialogo(ButtonType.CLOSE, painel -> {
                             ScrollPane scroll=(ScrollPane)painel.getContent();
                             var paginas=(javafx.scene.layout.VBox)scroll.getContent();
@@ -1413,31 +1414,25 @@ public class VerificacaoCadastroFrequencia {
                     "Equipe Técnica persiste o relatório completo");
             fecharProximoDialogo(ButtonType.CLOSE);
             controlador.visualizarRelatorio();
-            Path exportacao = Files.createTempFile("casa-relatorio-tecnico-", ".txt");
-            try {
-                controlador.exportarPara(exportacao);
-                verifica(Files.readString(exportacao).contains("Rua fictícia atualizada"),
-                        "Equipe Técnica exporta relatório completo");
-                Sessao.limparSessao();
-                rejeita(SecurityException.class,()-> {
-                    try { controlador.exportarPara(exportacao); }
-                    catch (java.io.IOException erro) { throw new UncheckedIOException(erro); }
-                },"exportação técnica exige sessão válida");
-                rejeita(SecurityException.class,()->ImpressaoRelatorio.imprimirModelo(janela,new RelatorioAcompanhamento()),
-                        "impressão técnica exige sessão válida");
-            } finally { Files.deleteIfExists(exportacao); }
+            verifica(controlador.prepararRelatorioParaImpressao().getCampo(RelatorioAcompanhamento.Campo.ENDERECO)
+                            .contains("Rua fictícia atualizada"),"Equipe Técnica prepara relatório completo para impressão");
+            Sessao.limparSessao();
+            rejeita(SecurityException.class, controlador::prepararRelatorioParaImpressao,
+                    "preparação do relatório exige sessão válida");
+            rejeita(SecurityException.class,()->ImpressaoRelatorio.imprimirModelo(janela,new RelatorioAcompanhamento()),
+                    "impressão técnica exige sessão válida");
 
             VerificacaoContas.entrar("educador-teste", VerificacaoContas.SENHA);
             Parent frequencia = FXMLLoader.load(VerificacaoCadastroFrequencia.class.getResource("/View/FrequenciaView.fxml"));
             verifica(!frequencia.lookup("#btnRelatorioOperacional").isVisible()
-                    && ((Button)frequencia.lookup("#btnRegistrar")).getText().equals("Registrar frequência"),
-                    "planilha do Educador oferece registro sem correção ou relatório");
+                    && ((Button)frequencia.lookup("#btnRegistrar")).getText().equals("Registrar / corrigir"),
+                    "planilha do Educador oferece registro e correção sem relatório");
             FXMLLoader editor = new FXMLLoader(VerificacaoCadastroFrequencia.class.getResource("/View/RegistroFrequenciaView.fxml"));
             Parent formulario = editor.load();
             ((RegistroFrequenciaController)editor.getController()).carregar(CPF,LocalDate.now(),()->{});
             verifica(!formulario.lookup("#btnExcluirLancamento").isVisible() && !formulario.lookup("#btnNovaAtividade").isVisible()
-                    && !formulario.lookup("#txtHoras").isVisible() && !formulario.lookup("#cmbMedida").isVisible(),
-                    "editor do Educador omite ações e campos vedados");
+                    && formulario.lookup("#txtHoras").isVisible() && formulario.lookup("#cmbMedida").isVisible(),
+                    "editor do Educador oferece vínculo e horas, com exclusão e cadastro de atividade ainda opcionais");
         } finally {
             janela.close();
             VerificacaoContas.entrar("admin-teste", VerificacaoContas.SENHA);

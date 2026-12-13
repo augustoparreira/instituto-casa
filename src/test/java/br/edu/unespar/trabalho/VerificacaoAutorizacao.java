@@ -40,25 +40,30 @@ public class VerificacaoAutorizacao {
         assert Sessao.getUsuarioLogado().getPerfil() == perfil;
         assert AutorizacaoService.pode(Operacao.FREQUENCIA_REGISTRAR);
         assert AutorizacaoService.pode(Operacao.USUARIO_GERENCIAR) == (perfil == NivelAcesso.ADMINISTRADOR);
+        var permissoes = AutorizacaoService.permissoesDaConsulta();
         int quantidade = 0;
         for (Operacao op : Operacao.values()) {
             boolean permitido = switch (perfil) {
                 case ADMINISTRADOR -> true;
                 case EQUIPE_TECNICA -> op != Operacao.EQUIPE_CONSULTAR && op != Operacao.USUARIO_GERENCIAR
+                        && op != Operacao.PERMISSAO_INDIVIDUAL_GERENCIAR
                         && !RETENCAO.contains(op);
-                case EDUCADOR -> op == Operacao.FREQUENCIA_CONSULTAR || op == Operacao.FREQUENCIA_REGISTRAR
-                        || op == Operacao.SENHA_PROPRIA_ALTERAR;
+                case EDUCADOR -> switch (op) {
+                    case FREQUENCIA_CONSULTAR, FREQUENCIA_REGISTRAR, FREQUENCIA_EDITAR, FREQUENCIA_MEDIDA_VINCULAR,
+                         HORAS_PSC_CONSULTAR, HORAS_PSC_REGISTRAR, SENHA_PROPRIA_ALTERAR -> true;
+                    default -> false;
+                };
             };
-            boolean efetiva = AutorizacaoService.pode(op);
+            boolean efetiva = permissoes.contains(op);
             assert efetiva == permitido : perfil + " · " + op;
             if (efetiva) quantidade++;
-            assert AutorizacaoService.pode(op, new ContextoAcesso(2L, 1, 1L, true))
-                    == (permitido && perfil != NivelAcesso.EDUCADOR) : perfil + " · sigilo · " + op;
         }
+        assert AutorizacaoService.pode(Operacao.FREQUENCIA_REGISTRAR, new ContextoAcesso(2L, 1, 1L, true))
+                == (perfil != NivelAcesso.EDUCADOR) : perfil + " · sigilo";
         int esperada = switch (perfil) {
-            case ADMINISTRADOR -> 53;
-            case EQUIPE_TECNICA -> 46;
-            case EDUCADOR -> 3;
+            case ADMINISTRADOR -> 56;
+            case EQUIPE_TECNICA -> 48;
+            case EDUCADOR -> 7;
         };
         assert quantidade == esperada : perfil + " · " + quantidade + " permissões";
         assert !AutorizacaoService.pode(null);

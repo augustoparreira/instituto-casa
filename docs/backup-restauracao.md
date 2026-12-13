@@ -101,9 +101,9 @@ registrar proprietários e concessões dos objetos, mas o script de teste usa
 reconfigure e valide os papéis, proprietários e privilégios antes do uso.
 Se o backup for anterior ao cadastro com identificador profissional, aplique
 as migrações pendentes na [ordem de preparação](manutencao-tecnica.md#preparar-e-atualizar-uma-base),
-incluindo `sql/identificador_profissional.sql`. Confira os privilégios JDBC
-efetivos de leitura, inclusão e atualização dessa coluna e execute **Testar
-conexão** antes de abrir a base restaurada no aplicativo atualizado.
+incluindo `sql/identificador_profissional.sql` e `sql/permissoes_individuais.sql`.
+Confira os privilégios JDBC do identificador e das tabelas de permissões e de
+histórico. Execute **Testar conexão** antes de abrir a base restaurada no aplicativo atualizado.
 O `.gitignore` reduz o risco de adicionar dumps e chaves
 ao Git, mas não protege arquivos já versionados. Backups com dados reais exigem
 acesso restrito e criptografia mantida por ferramenta apropriada; o dump puro

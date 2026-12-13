@@ -22,7 +22,8 @@ migração, confirme o destino, interrompa as sessões do aplicativo e produza
 um backup recuperável. Para uma base nova, aplique o esquema base e, em ordem,
 `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
 `sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql`,
-`sql/desligamento_institucional.sql` e `sql/identificador_profissional.sql`. O esquema
+`sql/desligamento_institucional.sql`, `sql/identificador_profissional.sql` e
+`sql/permissoes_individuais.sql`. O esquema
 base utilizado nos ensaios está em `src/test/resources/schema_original.sql`;
 um técnico deve conferir se corresponde à instalação institucional antes de
 usá-lo fora de testes. Use `psql -v ON_ERROR_STOP=1` nas migrações.
@@ -51,6 +52,13 @@ ON TABLE public.equipetecnica TO papel_jdbc_da_aplicacao;
 O exemplo complementa os privilégios já necessários aos outros campos e ao
 bloqueio da tabela na administração de contas. Rode **Testar conexão** com a
 conta da aplicação e resolva qualquer pendência apontada antes de continuar.
+
+### Atualizar para permissões individuais
+
+Aplique `sql/permissoes_individuais.sql` após o identificador profissional.
+As contas existentes herdam as permissões do próprio perfil. Feche os
+aplicativos antes da atualização e reabra com a versão atualizada.
+Confira os [privilégios JDBC e os procedimentos de validação](permissoes-individuais.md).
 
 Para verificar a migração e o cadastro, crie uma base isolada e vazia
 `casa_cadastro_profissional_teste` em loopback, configure as variáveis de conexão

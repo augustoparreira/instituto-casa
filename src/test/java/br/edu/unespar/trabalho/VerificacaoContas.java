@@ -26,6 +26,7 @@ final class VerificacaoContas {
             s.execute(migracao);
             s.execute(migracao);
             s.execute(Files.readString(Path.of("sql/identificador_profissional.sql")));
+            s.execute(Files.readString(Path.of("sql/permissoes_individuais.sql")));
             // Guarda o registro legado da agenda e testa o bootstrap com a tabela vazia.
             s.execute("CREATE TABLE conta_legada_teste AS SELECT * FROM EquipeTecnica");
             s.execute("DELETE FROM EquipeTecnica");
@@ -79,7 +80,7 @@ final class VerificacaoContas {
         frequencia.setDataPresenca(LocalDate.of(2024,1,3));
         frequencia.setStatusPresenca(StatusPresenca.PRESENTE);
         frequencia.setHorasCumpridas(1);
-        rejeitar(() -> new FrequenciaDAO().registrar(frequencia), AcessoNegadoException.class);
+        rejeitar(() -> new FrequenciaDAO().registrar(frequencia), IllegalArgumentException.class);
         frequencia.setHorasCumpridas(0);
         assert new FrequenciaDAO().registrar(frequencia);
         rejeitar(() -> new FrequenciaDAO().excluir(frequencia), AcessoNegadoException.class);

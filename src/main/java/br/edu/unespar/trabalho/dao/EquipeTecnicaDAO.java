@@ -15,6 +15,7 @@ import static br.edu.unespar.trabalho.model.Operacao.*;
 public class EquipeTecnicaDAO {
     private static final String CAMPOS = "p.cpf,p.nome_completo,p.data_nascimento,p.contato,p.email,"
             + "e.login,e.cargo_funcao,e.nivel_acesso,e.ativo,e.versao_sessao";
+    private static final String CAMPOS_CADASTRO = CAMPOS + ",e.identificador_profissional";
     private static final String ORIGEM = " FROM Pessoa p JOIN EquipeTecnica e ON p.cpf=e.cpf_equipe ";
 
     public EquipeTecnica autenticar(String login, String senha) {
@@ -51,8 +52,8 @@ public class EquipeTecnicaDAO {
         AutorizacaoService.exigir(EQUIPE_CONSULTAR);
         List<EquipeTecnica> lista = new ArrayList<>();
         try (Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement(
-                "SELECT " + CAMPOS + ORIGEM + "ORDER BY p.nome_completo"); ResultSet r=s.executeQuery()) {
-            while(r.next()) lista.add(mapear(r));
+                "SELECT " + CAMPOS_CADASTRO + ORIGEM + "ORDER BY p.nome_completo"); ResultSet r=s.executeQuery()) {
+            while(r.next()) lista.add(mapearCadastro(r));
             return lista;
         } catch (SQLException e) { throw falha(e); }
     }
@@ -88,9 +89,9 @@ public class EquipeTecnicaDAO {
     public EquipeTecnica buscarPorCpf(long cpf) {
         AutorizacaoService.exigir(EQUIPE_CONSULTAR);
         try (Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement(
-                "SELECT " + CAMPOS + ORIGEM + "WHERE p.cpf=?")) {
+                "SELECT " + CAMPOS_CADASTRO + ORIGEM + "WHERE p.cpf=?")) {
             s.setLong(1,cpf);
-            try(ResultSet r=s.executeQuery()) { return r.next() ? mapear(r) : null; }
+            try(ResultSet r=s.executeQuery()) { return r.next() ? mapearCadastro(r) : null; }
         } catch(SQLException e) { throw falha(e); }
     }
 
@@ -107,6 +108,8 @@ public class EquipeTecnicaDAO {
     private boolean salvar(EquipeTecnica m, boolean edicao, boolean inicial) {
         if (!inicial) AutorizacaoService.exigir(USUARIO_GERENCIAR);
         validar(m);
+        String identificador = m.getIdentificadorProfissional();
+        if (identificador != null) identificador = identificador.strip();
         boolean troca = m.getSenha()!=null && !m.getSenha().isEmpty();
         if (!edicao || troca) Senhas.validarNova(m.getSenha());
         String hash = (!edicao || troca) ? Senhas.gerarHash(m.getSenha()) : null;
@@ -127,14 +130,17 @@ public class EquipeTecnicaDAO {
                     s.setString(3,ContatoPessoaDAO.validar(c,m.getCpf(),m.getContato(),edicao,false)); s.setString(4,m.getEmail()); s.setLong(5,m.getCpf());
                     if(s.executeUpdate()!=1) throw new IllegalArgumentException("Profissional não encontrado.");
                 }
-                String equipe=edicao ? "UPDATE EquipeTecnica SET login=?,cargo_funcao=?,nivel_acesso=?,ativo=?,"
+                String equipe=edicao ? "UPDATE EquipeTecnica SET login=?,cargo_funcao=?,nivel_acesso=?,ativo=?,identificador_profissional=?,"
                         + "senha=COALESCE(?,senha),senha_formato=CASE WHEN ? IS NOT NULL THEN 'PBKDF2' ELSE senha_formato END,"
                         + "versao_sessao=versao_sessao+1 WHERE cpf_equipe=?"
-                        : "INSERT INTO EquipeTecnica(login,cargo_funcao,nivel_acesso,ativo,senha,senha_formato,cpf_equipe) VALUES(?,?,?,?,?,'PBKDF2',?)";
+                        : "INSERT INTO EquipeTecnica(login,cargo_funcao,nivel_acesso,ativo,identificador_profissional,senha,senha_formato,cpf_equipe) "
+                          + "VALUES(?,?,?,?,?,?,'PBKDF2',?)";
                 try(PreparedStatement s=c.prepareStatement(equipe)) {
                     s.setString(1,normalizarLogin(m.getLogin())); s.setString(2,m.getCargoFuncao().trim());
-                    s.setString(3,m.getNivelAcesso().getCodigo()); s.setBoolean(4,m.isAtivo()); s.setString(5,hash);
-                    if(edicao) { s.setString(6,hash); s.setLong(7,m.getCpf()); } else s.setLong(6,m.getCpf());
+                    s.setString(3,m.getNivelAcesso().getCodigo()); s.setBoolean(4,m.isAtivo());
+                    s.setString(5, identificador == null || identificador.isEmpty() ? null : identificador);
+                    s.setString(6,hash);
+                    if(edicao) { s.setString(7,hash); s.setLong(8,m.getCpf()); } else s.setLong(7,m.getCpf());
                     if(s.executeUpdate()!=1) throw new IllegalArgumentException("Conta não encontrada.");
                 }
                 c.commit(); return true;
@@ -247,6 +253,12 @@ public class EquipeTecnicaDAO {
             throw new IllegalArgumentException("Informe cargo (até 60 caracteres) e perfil.");
         if(m.getEmail()!=null && ValidacaoFormulario.tamanho(m.getEmail())>90)
             throw new IllegalArgumentException("E-mail: no máximo 90 caracteres.");
+    }
+
+    private EquipeTecnica mapearCadastro(ResultSet r) throws SQLException {
+        EquipeTecnica profissional = mapear(r);
+        profissional.setIdentificadorProfissional(r.getString("identificador_profissional"));
+        return profissional;
     }
 
     private EquipeTecnica mapear(ResultSet r) throws SQLException {

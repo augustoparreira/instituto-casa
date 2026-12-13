@@ -21,7 +21,8 @@ public class EquipeTecnicaController {
     @FXML private TextField txtPesquisa;
     @FXML private Label lblTotalRegistros;
     @FXML private ListView<EquipeTecnica> listMembros;
-    @FXML private Button btnCargoTodos,btnCargoAssistente,btnCargoPsicologo,btnCargoPedagogo;
+    @FXML private Button btnCargoTodos,btnCargoAssistente,btnCargoPsicologo,btnCargoPedagogo,btnCargoEducadorSocial;
+    private static final String EDUCADOR_SOCIAL = "Educador Social";
     private final EquipeTecnicaDAO dao=new EquipeTecnicaDAO();
     private List<EquipeTecnica> membros=List.of();
     private String cargo="";
@@ -35,6 +36,12 @@ public class EquipeTecnicaController {
                 if(vazio || m==null) return;
                 VBox dados=new VBox(4,new Label(m.getNomeCompleto()),new Label(m.getCargoFuncao()+" · "+m.getLogin()),
                         new Label(m.getNivelAcesso()+" · "+(m.isAtivo()?"Conta ativa":"Conta desativada")));
+                if (m.getIdentificadorProfissional() != null) {
+                    Label identificador = new Label("Identificador profissional: " + m.getIdentificadorProfissional());
+                    identificador.setWrapText(true);
+                    dados.getChildren().add(identificador);
+                }
+                dados.setMinWidth(0);
                 Region espaco=new Region(); HBox.setHgrow(espaco,Priority.ALWAYS);
                 Button editar=new Button("Editar"),senha=new Button("Redefinir senha"),ativo=new Button(m.isAtivo()?"Desativar":"Reativar");
                 editar.setOnAction(e -> abrirFormulario(m)); senha.setOnAction(e -> redefinirSenha(m));
@@ -57,14 +64,15 @@ public class EquipeTecnicaController {
         var resultado=membros.stream().filter(m -> {
             String nomeECargo=m.getNomeCompleto()+" "+m.getCargoFuncao();
             return (PesquisaTextual.normalizar(nomeECargo).contains(termoTextual)
-                    || (nomeECargo+" "+m.getLogin()).toLowerCase(Locale.ROOT).contains(termo))
+                    || (nomeECargo+" "+m.getLogin()).toLowerCase(Locale.ROOT).contains(termo)
+                    || Objects.toString(m.getIdentificadorProfissional(),"").toLowerCase(Locale.ROOT).contains(termo))
                     && PesquisaTextual.normalizar(m.getCargoFuncao()).contains(cargoTextual);
         }).toList();
         listMembros.setItems(FXCollections.observableArrayList(resultado)); lblTotalRegistros.setText(resultado.size()+" profissional(is)");
     }
     private void filtrarCargo(String valor,Button ativo) {
         cargo=valor;
-        for(Button b:List.of(btnCargoTodos,btnCargoAssistente,btnCargoPsicologo,btnCargoPedagogo)) {
+        for(Button b:List.of(btnCargoTodos,btnCargoAssistente,btnCargoPsicologo,btnCargoPedagogo,btnCargoEducadorSocial)) {
             b.getStyleClass().removeAll("filter-btn","filter-btn-active"); b.getStyleClass().add(b==ativo?"filter-btn-active":"filter-btn");
         }
         filtrarMembros();
@@ -73,6 +81,7 @@ public class EquipeTecnicaController {
     @FXML public void filtrarCargoAssistente(ActionEvent e) { filtrarCargo("assistente",btnCargoAssistente); }
     @FXML public void filtrarCargoPsicologo(ActionEvent e) { filtrarCargo("psic",btnCargoPsicologo); }
     @FXML public void filtrarCargoPedagogo(ActionEvent e) { filtrarCargo("pedagog",btnCargoPedagogo); }
+    @FXML public void filtrarCargoEducadorSocial(ActionEvent e) { filtrarCargo(EDUCADOR_SOCIAL,btnCargoEducadorSocial); }
     @FXML public void novoMembro() { abrirFormulario(null); }
 
     private void abrirFormulario(EquipeTecnica existente) {
@@ -81,7 +90,10 @@ public class EquipeTecnicaController {
         dialogo.initOwner(listMembros.getScene().getWindow());
         GridPane grade=new GridPane(); grade.setHgap(14); grade.setVgap(10); grade.setPadding(new Insets(20));
         TextField cpf=new TextField(),nome=new TextField(),contato=new TextField(),email=new TextField(),login=new TextField();
-        List<String> cargos = new ArrayList<>(List.of("Assistente Social", "Psicólogo", "Pedagogo", "Educador"));
+        TextField identificador = new TextField();
+        Label rotuloIdentificador = new Label("Identificador profissional");
+        rotuloIdentificador.setLabelFor(identificador);
+        List<String> cargos = new ArrayList<>(List.of("Assistente Social", "Psicólogo", "Pedagogo", "Educador", EDUCADOR_SOCIAL));
         for (EquipeTecnica membro : membros)
             if (membro.getCargoFuncao()!=null && !membro.getCargoFuncao().isBlank() && !cargos.contains(membro.getCargoFuncao()))
                 cargos.add(membro.getCargoFuncao());
@@ -99,7 +111,8 @@ public class EquipeTecnicaController {
         javafx.scene.Node[] campos={cpf,nome,nascimento,contato,email,funcao,login,perfil};
         if (existente!=null) rotulos[0]="CPF";
         for(int i=0;i<campos.length;i++) grade.addRow(i,new Label(rotulos[i]),campos[i]);
-        grade.add(ativo,1,8);
+        grade.addRow(campos.length, rotuloIdentificador, identificador);
+        grade.add(ativo,1,campos.length+1);
         MascarasFormulario.cpf(cpf);
         MascarasFormulario.telefone(contato);
         ValidacaoFormulario.limitarTexto(nome,80,"Nome");
@@ -107,15 +120,16 @@ public class EquipeTecnicaController {
         ValidacaoFormulario.limitarTexto(funcao.getEditor(),60,"Cargo ou função");
         ValidacaoFormulario.filtrar(login,texto -> texto.matches("[a-zA-Z0-9._-]{0,100}"),
                 "Login: até 100 letras sem acento, números, ponto, hífen ou sublinhado.");
-        if(senhas!=null) grade.add(senhas,0,9,2,1);
+        if(senhas!=null) grade.add(senhas,0,campos.length+2,2,1);
         else {
             cpf.setText(String.format("%011d",existente.getCpf()));
             cpf.setDisable(true); nome.setText(existente.getNomeCompleto());
             MascarasFormulario.carregarTelefoneExistente(contato,existente.getContato());
             nascimento.setValue(existente.getDataNascimento()); email.setText(existente.getEmail());
+            identificador.setText(Objects.toString(existente.getIdentificadorProfissional(),""));
             funcao.setValue(existente.getCargoFuncao()); ValidacaoFormulario.carregarExistente(login,existente.getLogin()); perfil.setValue(existente.getNivelAcesso()); ativo.setSelected(existente.isAtivo());
         }
-        grade.add(erro,0,10,2,1);
+        grade.add(erro,0,campos.length+3,2,1);
         if (senhas == null) {
             dialogo.getDialogPane().setContent(grade);
         } else {
@@ -142,6 +156,7 @@ public class EquipeTecnicaController {
                 EquipeTecnica m=new EquipeTecnica(); m.setCpf(Long.parseLong(cpfDigitos)); m.setNomeCompleto(ValidacaoFormulario.texto(nome.getText(),80,"Nome",true));
                 m.setDataNascimento(nascimento.getValue()); m.setContato(telefone); m.setEmail(ValidacaoFormulario.email(email.getText(),existente==null ? null : existente.getEmail()));
                 m.setCargoFuncao(cargoSelecionado); m.setLogin(login.getText()); m.setNivelAcesso(perfil.getValue()); m.setAtivo(ativo.isSelected());
+                m.setIdentificadorProfissional(identificador.getText());
                 if(senhas!=null) m.setSenha(senhas.senhaValidada());
                 try { if(existente==null) dao.inserir(m); else dao.atualizar(m); }
                 finally { m.setSenha(null); }

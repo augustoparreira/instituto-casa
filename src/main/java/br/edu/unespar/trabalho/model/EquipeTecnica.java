@@ -4,6 +4,7 @@ public class EquipeTecnica extends Pessoa {
     private String login;
     private String senha;
     private String cargoFuncao;
+    private String identificadorProfissional;
     private NivelAcesso nivelAcesso;
     private boolean ativo = true;
     private long versaoSessao;
@@ -19,6 +20,10 @@ public class EquipeTecnica extends Pessoa {
     public void setSenha(String senha) { this.senha = senha; }
     public String getCargoFuncao() { return cargoFuncao; }
     public void setCargoFuncao(String cargoFuncao) { this.cargoFuncao = cargoFuncao; }
+    public String getIdentificadorProfissional() { return identificadorProfissional; }
+    public void setIdentificadorProfissional(String identificadorProfissional) {
+        this.identificadorProfissional = identificadorProfissional;
+    }
     public NivelAcesso getNivelAcesso() { return nivelAcesso; }
     public void setNivelAcesso(NivelAcesso nivelAcesso) { this.nivelAcesso = nivelAcesso; }
 }

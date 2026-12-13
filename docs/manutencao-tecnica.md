@@ -22,10 +22,21 @@ migração, confirme o destino, interrompa as sessões do aplicativo e produza
 um backup recuperável. Para uma base nova, aplique o esquema base e, em ordem,
 `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
 `sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql` e
-`sql/desligamento_institucional.sql`. O esquema
+`sql/desligamento_institucional.sql` e `sql/identificador_profissional.sql`. O esquema
 base utilizado nos ensaios está em `src/test/resources/schema_original.sql`;
 um técnico deve conferir se corresponde à instalação institucional antes de
 usá-lo fora de testes. Use `psql -v ON_ERROR_STOP=1` nas migrações.
+
+### Atualizar o cadastro de profissionais
+
+Na base já atualizada até a retenção, aplique `sql/identificador_profissional.sql`
+antes de usar o novo cadastro, apontando explicitamente para a base autorizada.
+A migração adiciona uma coluna de texto opcional, sem valor padrão ou unicidade.
+As contas existentes ficam com identificador vazio até que o dado seja informado.
+
+Para verificar a migração e o cadastro, crie uma base isolada e vazia
+`casa_cadastro_profissional_teste` em loopback, configure as variáveis de conexão
+para ela e execute `./scripts/verificar.ps1 -CadastroProfissional -Interface`.
 
 ### Atualizar para a versão com retenção
 

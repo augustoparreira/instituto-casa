@@ -63,12 +63,13 @@
             </HBox>
 
             <HBox spacing="15.0" alignment="CENTER_LEFT">
-                <TextField fx:id="txtPesquisa" promptText="Buscar por nome, cargo ou login..." styleClass="search-field" HBox.hgrow="ALWAYS" onKeyReleased="#filtrarMembros" />
+                <TextField fx:id="txtPesquisa" promptText="Buscar por nome, cargo, login ou identificador..." styleClass="search-field" HBox.hgrow="ALWAYS" onKeyReleased="#filtrarMembros" />
                 <HBox spacing="5.0">
                     <Button fx:id="btnCargoTodos" text="Todos" styleClass="filter-btn-active" onAction="#filtrarCargoTodos" />
                     <Button fx:id="btnCargoAssistente" text="Assistente Social" styleClass="filter-btn" onAction="#filtrarCargoAssistente" />
                     <Button fx:id="btnCargoPsicologo" text="Psicólogo" styleClass="filter-btn" onAction="#filtrarCargoPsicologo" />
                     <Button fx:id="btnCargoPedagogo" text="Pedagogo" styleClass="filter-btn" onAction="#filtrarCargoPedagogo" />
+                    <Button fx:id="btnCargoEducadorSocial" text="Educador Social" styleClass="filter-btn" onAction="#filtrarCargoEducadorSocial" />
                 </HBox>
             </HBox>
 

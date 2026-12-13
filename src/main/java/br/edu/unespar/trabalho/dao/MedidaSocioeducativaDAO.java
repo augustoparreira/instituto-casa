@@ -21,15 +21,17 @@ public class MedidaSocioeducativaDAO {
 
     private boolean salvar(MedidaSocioeducativa m,boolean edicao) {
         if (m.getDataFim() != null) exigir(MEDIDA_ENCERRAR);
-        boolean podeAlterarHistorico = pode(SIGILOSO_ALTERAR);
-        if (!podeAlterarHistorico && m.getHistoricoInfracional() != null
-                && !m.getHistoricoInfracional().isBlank()) exigir(SIGILOSO_ALTERAR);
         m.validar();
         if(m.getDataFim()!=null && m.getDataFim().isAfter(LocalDate.now()))
             throw new IllegalArgumentException("O encerramento deve ser uma data já ocorrida.");
         try(Connection c=ConnectionFactory.getConnection()) {
             c.setAutoCommit(false);
             try {
+                var permissoes = exigirEmTransacao(c, edicao ? MEDIDA_EDITAR : MEDIDA_CADASTRAR);
+                boolean podeAlterarHistorico = permissoes.contains(SIGILOSO_ALTERAR);
+                if (!podeAlterarHistorico && m.getHistoricoInfracional() != null
+                        && !m.getHistoricoInfracional().isBlank())
+                    throw new br.edu.unespar.trabalho.service.AcessoNegadoException();
                 // Serializa alterações de medidas e frequências do mesmo adolescente.
                 try(PreparedStatement lock=c.prepareStatement("SELECT cpf_adolescente FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
                     lock.setLong(1,m.getCpfAdolescente());
@@ -59,8 +61,7 @@ public class MedidaSocioeducativaDAO {
                         try(ResultSet r=s.executeQuery()) { if(r.next()) throw new IllegalArgumentException("Uma medida com frequências vinculadas não pode mudar de tipo. Corrija os vínculos antes."); }
                     }
                 } else m.setIdMedida(IdUtil.proximoId(c,"MedidaSocioeducativa"));
-                String sql=edicao ? "UPDATE MedidaSocioeducativa SET reincidencia=?,tipo_medida=?,data_inicio=?,historico_infracional="
-                        + (podeAlterarHistorico ? "?" : "COALESCE(?,historico_infracional)")
+                String sql=edicao ? "UPDATE MedidaSocioeducativa SET reincidencia=?,tipo_medida=?,data_inicio=?,historico_infracional=COALESCE(?,historico_infracional)"
                         + ",duracao_meses=?,duracao_horas=?,data_fim=? WHERE id_medida=? AND cpf_adolescente=?"
                         : "INSERT INTO MedidaSocioeducativa(reincidencia,tipo_medida,data_inicio,historico_infracional,duracao_meses,duracao_horas,data_fim,id_medida,cpf_adolescente) VALUES(?,?,?,?,?,?,?,?,?)";
                 try(PreparedStatement s=c.prepareStatement(sql)) {
@@ -115,10 +116,40 @@ public class MedidaSocioeducativaDAO {
     public int consultarHorasDaMedida(int id,LocalDate ate) {
         exigir(HORAS_PSC_CONSULTAR);
 
-        try(Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement("SELECT COALESCE(sum(horas_cumpridas),0) FROM Frequencia WHERE id_medida=? AND upper(btrim(status_presenca))='PRESENTE' AND data_presenca<=?")) {
+        try(Connection c=ConnectionFactory.getConnection(); PreparedStatement s=c.prepareStatement(
+                "SELECT COALESCE(sum(f.horas_cumpridas),0) FROM Frequencia f JOIN MedidaSocioeducativa m ON m.id_medida=f.id_medida "
+                        + "WHERE f.id_medida=? AND upper(btrim(m.tipo_medida))='PSC' AND upper(btrim(f.status_presenca))='PRESENTE' AND f.data_presenca<=?")) {
             s.setInt(1,id); s.setObject(2,ate);
             try(ResultSet r=s.executeQuery()) { r.next(); return r.getInt(1); }
         } catch(SQLException e) { throw new IllegalStateException("Não foi possível calcular as horas.",e); }
+    }
+
+    /** A frequência precisa identificar a medida, sem carregar o prontuário ou a duração da LA. */
+    public List<MedidaSocioeducativa> listarElegiveisParaFrequencia(long cpf, LocalDate data) {
+        permissoesDaConsulta(FREQUENCIA_CONSULTAR, FREQUENCIA_MEDIDA_VINCULAR);
+        if (cpf <= 0 || data == null) throw new IllegalArgumentException("Informe adolescente e data da frequência.");
+        var medidas = new ArrayList<MedidaSocioeducativa>();
+        try (var c = ConnectionFactory.getConnection(); var s = c.prepareStatement("""
+                SELECT id_medida,tipo_medida FROM MedidaSocioeducativa
+                WHERE cpf_adolescente=? AND upper(btrim(tipo_medida)) IN ('LA','PSC')
+                  AND data_inicio<=? AND (data_fim IS NULL OR data_fim>=?)
+                ORDER BY data_inicio,id_medida
+                """)) {
+            s.setLong(1, cpf);
+            s.setObject(2, data);
+            s.setObject(3, data);
+            try (var r = s.executeQuery()) {
+                while (r.next()) {
+                    var medida = new MedidaSocioeducativa();
+                    medida.setIdMedida(r.getInt("id_medida"));
+                    medida.setTipoMedida(TipoMedida.fromCodigo(r.getString("tipo_medida")));
+                    medidas.add(medida);
+                }
+            }
+            return medidas;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Não foi possível consultar as medidas vigentes para a frequência.", e);
+        }
     }
 
     /** Compatibilidade com consultas antigas: soma apenas PSC vigentes, vinculadas por ID. */

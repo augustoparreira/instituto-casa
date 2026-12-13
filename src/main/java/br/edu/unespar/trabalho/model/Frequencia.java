@@ -12,7 +12,7 @@ public class Frequencia {
     private TipoMedida tipoMedida;
     public TipoMedida getTipoMedida() { return tipoMedida; }
     public void setTipoMedida(TipoMedida v) { tipoMedida = v; }
-    private String observacoes = "";
+    private String observacoes;
     private String nomeAtividade;
     public Integer getIdMedida() { return idMedida; }
     public void setIdMedida(Integer v) { idMedida = v; }

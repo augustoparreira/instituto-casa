@@ -40,6 +40,9 @@ public class FrequenciaController {
         ApresentacaoAcesso.aplicar(btnRelatorioOperacional, RELATORIO_OPERACIONAL_GERAR);
         btnRelatorioOperacional.disableProperty().bind(tabela.getSelectionModel().selectedItemProperty().isNull());
         if (!pode(FREQUENCIA_EDITAR)) btnRegistrar.setText("Registrar frequência");
+        boolean podeLancar = pode(FREQUENCIA_REGISTRAR) || pode(FREQUENCIA_EDITAR) || pode(FREQUENCIA_EXCLUIR);
+        btnRegistrar.setVisible(podeLancar);
+        btnRegistrar.setManaged(podeLancar);
         dpCompetencia.setValue(mes.atDay(1));
         tabela.setPlaceholder(new Label("Nenhum adolescente encontrado."));
         txtPesquisa.textProperty().addListener((o,a,b)->filtrar());

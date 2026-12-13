@@ -17,12 +17,13 @@ import java.util.List;
 public class AtividadeDAO {
 
     public boolean inserir(Atividade a) {
-        exigir(ATIVIDADE_GERENCIAR);
+        exigir(ATIVIDADE_CADASTRAR);
 
         validar(a);
         try(Connection c=ConnectionFactory.getConnection()) {
             c.setAutoCommit(false);
             try(PreparedStatement s=c.prepareStatement("INSERT INTO Atividade(id_atividade,nome_atividade,tipo,carga_horaria) VALUES(?,?,?,?)")) {
+                exigirEmTransacao(c, ATIVIDADE_CADASTRAR);
                 a.setIdAtividade(IdUtil.proximoId(c,"Atividade")); s.setInt(1,a.getIdAtividade()); s.setString(2,a.getNomeAtividade());
                 s.setString(3,a.getTipo()); s.setInt(4,a.getCargaHoraria()); s.executeUpdate(); c.commit(); return true;
             } catch(SQLException|RuntimeException e) { c.rollback(); throw e; }
@@ -65,14 +66,16 @@ public class AtividadeDAO {
 
         validar(a);
         String sql = "UPDATE Atividade SET nome_atividade = ?, tipo = ?, carga_horaria = ? WHERE id_atividade = ?";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(ATIVIDADE_GERENCIAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, a.getNomeAtividade());
             if (a.getTipo() != null) stmt.setString(2, a.getTipo());
             else stmt.setNull(2, Types.VARCHAR);
             stmt.setInt(3, a.getCargaHoraria());
             stmt.setInt(4, a.getIdAtividade());
-            return stmt.executeUpdate() > 0;
+            boolean gravado = stmt.executeUpdate() > 0;
+            conn.commit();
+            return gravado;
         } catch (SQLException e) {
             System.err.println("Erro ao atualizar atividade: " + e.getMessage());
             return false;
@@ -84,10 +87,12 @@ public class AtividadeDAO {
         exigir(ATIVIDADE_GERENCIAR);
 
         String sql = "DELETE FROM Atividade WHERE id_atividade = ?";
-        try (Connection conn = ConnectionFactory.getConnection();
+        try (Connection conn = ConexaoEscrita.abrir(ATIVIDADE_GERENCIAR);
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, idAtividade);
-            return stmt.executeUpdate() > 0;
+            boolean gravado = stmt.executeUpdate() > 0;
+            conn.commit();
+            return gravado;
         } catch (SQLException e) {
             System.err.println("Erro ao excluir atividade: " + e.getMessage());
             return false;

@@ -3,7 +3,9 @@ package br.edu.unespar.trabalho.dao;
 import static br.edu.unespar.trabalho.service.AutorizacaoService.*;
 import static br.edu.unespar.trabalho.model.Operacao.*;
 import br.edu.unespar.trabalho.model.*;
+import br.edu.unespar.trabalho.service.AcessoNegadoException;
 import br.edu.unespar.trabalho.util.ConnectionFactory;
+import br.edu.unespar.trabalho.util.Sessao;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -14,95 +16,244 @@ import java.util.List;
  * Persiste frequências e recalcula horas e situação do adolescente em transações JDBC.
  */
 public class FrequenciaDAO {
-    public boolean registrar(Frequencia f) {
-        exigir(FREQUENCIA_REGISTRAR); return salvar(f,false); }
-    public boolean atualizar(Frequencia f) {
-        exigir(FREQUENCIA_EDITAR); return salvar(f,true); }
+    public boolean registrar(Frequencia frequencia) {
+        return salvar(null, frequencia);
+    }
 
-    private boolean salvar(Frequencia f,boolean edicao) {
-        if (f.getHorasContabilizadas() > 0) exigir(HORAS_PSC_REGISTRAR);
-        if (f.getIdMedida() != null) exigir(MEDIDA_CONSULTAR);
-        boolean podeAlterarJustificativa = pode(FREQUENCIA_JUSTIFICATIVA_ALTERAR);
-        String observacoes = f.getObservacoes() == null ? "" : f.getObservacoes().trim();
-        f.validar(edicao && !podeAlterarJustificativa);
-        if(f.getHorasContabilizadas()>0 && f.getIdMedida()==null)
-            throw new IllegalArgumentException("Selecione a PSC para contabilizar horas. Para acompanhamento apenas de LA, informe zero horas.");
-        try(Connection c=ConnectionFactory.getConnection()) {
+    public boolean atualizar(Frequencia frequencia) {
+        return atualizar(frequencia, frequencia);
+    }
+
+    public boolean atualizar(Frequencia original, Frequencia correcao) {
+        if (original.getCpfAdolescente() != correcao.getCpfAdolescente())
+            throw new IllegalArgumentException("Não é possível trocar o adolescente deste lançamento.");
+        return salvar(original, correcao);
+    }
+
+    private boolean salvar(Frequencia original, Frequencia f) {
+        boolean edicao = original != null;
+        Operacao operacao = edicao ? FREQUENCIA_EDITAR : FREQUENCIA_REGISTRAR;
+        exigir(operacao);
+        var ator = Sessao.getUsuarioLogado();
+        try (Connection c = ConnectionFactory.getConnection()) {
             c.setAutoCommit(false);
             try {
-                try(PreparedStatement s=c.prepareStatement("SELECT cpf_adolescente FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
-                    s.setLong(1,f.getCpfAdolescente());
-                    try(ResultSet r=s.executeQuery()) { if(!r.next()) throw new IllegalArgumentException("Adolescente não encontrado."); }
-                }
-                if (edicao && !podeAlterarJustificativa) {
-                    try (PreparedStatement s=c.prepareStatement(
-                            "SELECT status_presenca, btrim(observacoes)<>'' AS tem_nota FROM Frequencia "
-                                    + "WHERE cpf_adolescente=? AND id_atividade=? AND data_presenca=? FOR UPDATE")) {
-                        s.setLong(1,f.getCpfAdolescente());
-                        s.setInt(2,f.getIdAtividade());
-                        s.setObject(3,f.getDataPresenca());
-                        try (ResultSet r=s.executeQuery()) {
-                            if (!r.next()) throw new IllegalArgumentException("O lançamento não existe mais. Atualize a tela.");
-                            boolean temNota=r.getBoolean("tem_nota");
-                            if (temNota && !observacoes.isEmpty()) exigir(FREQUENCIA_JUSTIFICATIVA_ALTERAR);
-                            f.validar(temNota && StatusPresenca.fromCodigo(r.getString("status_presenca"))==StatusPresenca.FALTA_JUSTIFICADA);
-                        }
-                    }
-                }
-                if(f.getIdMedida()!=null) {
-                    try(PreparedStatement s=c.prepareStatement("SELECT tipo_medida FROM MedidaSocioeducativa WHERE id_medida=? AND cpf_adolescente=? AND upper(tipo_medida) IN ('LA','PSC') AND data_inicio<=? AND (data_fim IS NULL OR data_fim>=?)")) {
-                        s.setInt(1,f.getIdMedida()); s.setLong(2,f.getCpfAdolescente()); s.setObject(3,f.getDataPresenca()); s.setObject(4,f.getDataPresenca());
-                        try(ResultSet r=s.executeQuery()) {
-                            if(!r.next()) throw new IllegalArgumentException("A medida selecionada não pertence a este adolescente ou não abrange a data.");
-                            if(TipoMedida.fromCodigo(r.getString("tipo_medida"))==TipoMedida.LA && f.getHorasContabilizadas()>0)
-                                throw new IllegalArgumentException("Comparecimento de LA não contabiliza horas de PSC.");
-                        }
-                    }
-                }
-                try(PreparedStatement s=c.prepareStatement("SELECT COALESCE(sum(horas_cumpridas),0) FROM Frequencia WHERE cpf_adolescente=? AND data_presenca=? AND upper(btrim(status_presenca))='PRESENTE' AND id_atividade<>?")) {
-                    s.setLong(1,f.getCpfAdolescente()); s.setObject(2,f.getDataPresenca()); s.setInt(3,edicao?f.getIdAtividade():-1);
-                    try(ResultSet r=s.executeQuery()) { r.next(); if(r.getInt(1)+f.getHorasContabilizadas()>24) throw new IllegalArgumentException("A soma de horas do dia não pode ultrapassar 24."); }
-                }
-                YearMonth mesDoLancamento=YearMonth.from(f.getDataPresenca());
-                boolean irregularAntes=temDescumprimento(c,f.getCpfAdolescente(),mesDoLancamento);
-                String sql=edicao ? "UPDATE Frequencia SET status_presenca=?,horas_cumpridas=?,id_medida=?,observacoes=COALESCE(?,observacoes) WHERE cpf_adolescente=? AND id_atividade=? AND data_presenca=?"
-                        : "INSERT INTO Frequencia(status_presenca,horas_cumpridas,id_medida,observacoes,cpf_adolescente,id_atividade,data_presenca) VALUES(?,?,?,?,?,?,?)";
-                try(PreparedStatement s=c.prepareStatement(sql)) {
-                    s.setString(1,f.getStatusPresenca().getCodigo()); s.setInt(2,f.getHorasContabilizadas()); s.setObject(3,f.getIdMedida());
-                    s.setString(4,edicao && !podeAlterarJustificativa && observacoes.isEmpty() ? null : observacoes); s.setLong(5,f.getCpfAdolescente());
-                    s.setInt(6,f.getIdAtividade()); s.setObject(7,f.getDataPresenca());
-                    if(s.executeUpdate()!=1) throw new IllegalArgumentException("O lançamento não existe mais. Atualize a tela.");
-                }
-                sincronizarStatusAdolescente(c,f.getCpfAdolescente(),mesDoLancamento,irregularAntes);
-                c.commit(); return true;
-            } catch(SQLException|RuntimeException e) { c.rollback(); throw e; }
-        } catch(SQLException e) {
-            if("23505".equals(e.getSQLState())) throw new IllegalArgumentException("Já existe lançamento nesta atividade e data. Selecione-o para editar.",e);
-            throw new IllegalStateException("Não foi possível salvar a frequência.",e);
+                var permissoes = exigirEmTransacao(c, operacao);
+                bloquearAdolescente(c, f.getCpfAdolescente());
+                Frequencia anterior = edicao ? consultarParaCorrecao(c, original) : null;
+                Frequencia dados = resolverAlteracoes(f, anterior, permissoes);
+                dados.validar();
+                verificarMedida(c, dados);
+                verificarHorasDoDia(c, dados, anterior);
+                YearMonth mes = YearMonth.from(dados.getDataPresenca());
+                YearMonth mesOriginal = edicao ? YearMonth.from(anterior.getDataPresenca()) : mes;
+                boolean irregularAntes = temDescumprimento(c, dados.getCpfAdolescente(), mes);
+                boolean irregularOrigem = !mes.equals(mesOriginal)
+                        && temDescumprimento(c, dados.getCpfAdolescente(), mesOriginal);
+                persistir(c, dados, anterior);
+                if (ator == null || Sessao.getUsuarioLogado() != ator) throw new AcessoNegadoException();
+                if (edicao) registrarCorrecao(c, ator.getCpfEquipe(), anterior, dados);
+                if (!mes.equals(mesOriginal)) sincronizarStatusAdolescente(c, dados.getCpfAdolescente(), mesOriginal, irregularOrigem);
+                sincronizarStatusAdolescente(c, dados.getCpfAdolescente(), mes, irregularAntes);
+                c.commit();
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState()))
+                throw new IllegalArgumentException("Já existe lançamento nesta atividade e data. Selecione-o para editar.", e);
+            throw new IllegalStateException("Não foi possível salvar a frequência.", e);
+        }
+    }
+
+    private Frequencia consultarParaCorrecao(Connection c, Frequencia original) throws SQLException {
+        try (var consulta = c.prepareStatement("""
+                SELECT status_presenca,horas_cumpridas,id_medida,observacoes FROM Frequencia
+                WHERE cpf_adolescente=? AND id_atividade=? AND data_presenca=? FOR UPDATE
+                """)) {
+            preencherChave(consulta, 1, original);
+            try (var r = consulta.executeQuery()) {
+                if (!r.next()) throw new IllegalArgumentException("O lançamento não existe mais. Atualize a tela.");
+                Frequencia anterior = new Frequencia();
+                anterior.setCpfAdolescente(original.getCpfAdolescente());
+                anterior.setIdAtividade(original.getIdAtividade());
+                anterior.setDataPresenca(original.getDataPresenca());
+                anterior.setStatusPresenca(StatusPresenca.fromCodigo(r.getString("status_presenca")));
+                anterior.setHorasCumpridas((Integer) r.getObject("horas_cumpridas"));
+                anterior.setIdMedida((Integer) r.getObject("id_medida"));
+                anterior.setObservacoes(r.getString("observacoes"));
+                return anterior;
+            }
+        }
+    }
+
+    private Frequencia resolverAlteracoes(Frequencia f, Frequencia anterior, java.util.Set<Operacao> permissoes) {
+        Frequencia dados = new Frequencia();
+        dados.setCpfAdolescente(f.getCpfAdolescente());
+        dados.setIdAtividade(f.getIdAtividade());
+        dados.setDataPresenca(f.getDataPresenca());
+        dados.setStatusPresenca(f.getStatusPresenca());
+        Integer medidaAnterior = anterior == null ? null : anterior.getIdMedida();
+        int horasAnteriores = anterior == null ? 0 : anterior.getHorasContabilizadas();
+        String notaAnterior = anterior == null ? null : anterior.getObservacoes();
+
+        if (!permissoes.contains(FREQUENCIA_MEDIDA_VINCULAR) && f.getIdMedida() != null
+                && !java.util.Objects.equals(f.getIdMedida(), medidaAnterior)) throw new AcessoNegadoException();
+        dados.setIdMedida(permissoes.contains(FREQUENCIA_MEDIDA_VINCULAR) ? f.getIdMedida() : medidaAnterior);
+
+        if (permissoes.contains(HORAS_PSC_REGISTRAR)) {
+            dados.setHorasCumpridas(f.getHorasCumpridas());
+        } else {
+            if (f.getHorasCumpridas() != null && f.getHorasCumpridas() != horasAnteriores
+                    || horasAnteriores > 0 && !f.isPresente()) throw new AcessoNegadoException();
+            dados.setHorasCumpridas(horasAnteriores);
+        }
+
+        String nota = f.getObservacoes() == null ? null : f.getObservacoes().trim();
+        if (anterior != null && nota != null && !permissoes.contains(FREQUENCIA_JUSTIFICATIVA_ALTERAR)) {
+            boolean inserirJustificativa = (notaAnterior == null || notaAnterior.isBlank())
+                    && f.getStatusPresenca() == StatusPresenca.FALTA_JUSTIFICADA && !nota.isBlank();
+            if (!inserirJustificativa)
+                throw new AcessoNegadoException();
+        }
+        dados.setObservacoes(nota == null ? java.util.Objects.toString(notaAnterior, "") : nota);
+        return dados;
+    }
+
+    private void verificarMedida(Connection c, Frequencia f) throws SQLException {
+        if (f.getIdMedida() == null) {
+            if (f.getHorasContabilizadas() > 0)
+                throw new IllegalArgumentException("Selecione a PSC para contabilizar horas.");
+            return;
+        }
+        try (var s = c.prepareStatement("""
+                SELECT tipo_medida FROM MedidaSocioeducativa
+                WHERE id_medida=? AND cpf_adolescente=? AND upper(btrim(tipo_medida)) IN ('LA','PSC')
+                  AND data_inicio<=? AND (data_fim IS NULL OR data_fim>=?)
+                """)) {
+            s.setInt(1, f.getIdMedida());
+            s.setLong(2, f.getCpfAdolescente());
+            s.setObject(3, f.getDataPresenca());
+            s.setObject(4, f.getDataPresenca());
+            try (var r = s.executeQuery()) {
+                if (!r.next()) throw new IllegalArgumentException("A medida selecionada não pertence ao adolescente ou não abrange a data.");
+                if (TipoMedida.fromCodigo(r.getString(1)) == TipoMedida.LA && f.getHorasContabilizadas() > 0)
+                    throw new IllegalArgumentException("Comparecimento de LA não contabiliza horas de PSC.");
+            }
+        }
+    }
+
+    private void verificarHorasDoDia(Connection c, Frequencia f, Frequencia anterior) throws SQLException {
+        if (totalSemOriginal(c, f.getCpfAdolescente(), f.getDataPresenca(), anterior) + f.getHorasContabilizadas() > 24
+                || anterior != null && !anterior.getDataPresenca().equals(f.getDataPresenca())
+                && totalSemOriginal(c, f.getCpfAdolescente(), anterior.getDataPresenca(), anterior) > 24)
+            throw new IllegalArgumentException("A soma de horas de um dos dias envolvidos ultrapassa 24.");
+    }
+
+    private int totalSemOriginal(Connection c, long cpf, LocalDate data, Frequencia anterior) throws SQLException {
+        String sql = """
+                SELECT COALESCE(sum(horas_cumpridas),0) FROM Frequencia
+                WHERE cpf_adolescente=? AND data_presenca=? AND upper(btrim(status_presenca))='PRESENTE'
+                """;
+        if (anterior != null) sql += " AND NOT (id_atividade=? AND data_presenca=?)";
+        try (var consulta = c.prepareStatement(sql)) {
+            consulta.setLong(1, cpf);
+            consulta.setObject(2, data);
+            if (anterior != null) {
+                consulta.setInt(3, anterior.getIdAtividade());
+                consulta.setObject(4, anterior.getDataPresenca());
+            }
+            try (var r = consulta.executeQuery()) {
+                r.next();
+                return r.getInt(1);
+            }
+        }
+    }
+
+    private void persistir(Connection c, Frequencia f, Frequencia anterior) throws SQLException {
+        String sql = anterior == null
+                ? "INSERT INTO Frequencia(status_presenca,horas_cumpridas,id_medida,observacoes,cpf_adolescente,id_atividade,data_presenca) VALUES(?,?,?,?,?,?,?)"
+                : "UPDATE Frequencia SET status_presenca=?,horas_cumpridas=?,id_medida=?,observacoes=?,id_atividade=?,data_presenca=? WHERE cpf_adolescente=? AND id_atividade=? AND data_presenca=?";
+        try (var s = c.prepareStatement(sql)) {
+            s.setString(1, f.getStatusPresenca().getCodigo());
+            s.setInt(2, f.getHorasContabilizadas());
+            s.setObject(3, f.getIdMedida());
+            s.setString(4, f.getObservacoes());
+            if (anterior == null) preencherChave(s, 5, f);
+            else {
+                s.setInt(5, f.getIdAtividade());
+                s.setObject(6, f.getDataPresenca());
+                preencherChave(s, 7, anterior);
+            }
+            if (s.executeUpdate() != 1) throw new IllegalArgumentException("O lançamento não existe mais. Atualize a tela.");
+        }
+    }
+
+    private void registrarCorrecao(Connection c, long ator, Frequencia antes, Frequencia depois) throws SQLException {
+        var alteradas = new ArrayList<String>();
+        if (!antes.getDataPresenca().equals(depois.getDataPresenca())) alteradas.add("data");
+        if (antes.getIdAtividade() != depois.getIdAtividade()) alteradas.add("atividade");
+        if (antes.getStatusPresenca() != depois.getStatusPresenca()) alteradas.add("situação");
+        if (antes.getHorasContabilizadas() != depois.getHorasContabilizadas()) alteradas.add("horas");
+        if (!java.util.Objects.equals(antes.getIdMedida(), depois.getIdMedida())) alteradas.add("vínculo");
+        if (!java.util.Objects.equals(antes.getObservacoes(), depois.getObservacoes())) alteradas.add("justificativa");
+        if (alteradas.isEmpty()) return;
+        try (var s = c.prepareStatement("""
+                INSERT INTO HistoricoCorrecaoFrequencia(cpf_ator,cpf_adolescente,atividade_anterior,atividade_nova,
+                    data_anterior,data_nova,campos_alterados) VALUES(?,?,?,?,?,?,?)
+                """)) {
+            s.setLong(1, ator);
+            s.setLong(2, antes.getCpfAdolescente());
+            s.setInt(3, antes.getIdAtividade());
+            s.setInt(4, depois.getIdAtividade());
+            s.setObject(5, antes.getDataPresenca());
+            s.setObject(6, depois.getDataPresenca());
+            s.setString(7, String.join(", ", alteradas));
+            s.executeUpdate();
+        }
+    }
+
+    private void preencherChave(PreparedStatement s, int posicao, Frequencia f) throws SQLException {
+        s.setLong(posicao, f.getCpfAdolescente());
+        s.setInt(posicao + 1, f.getIdAtividade());
+        s.setObject(posicao + 2, f.getDataPresenca());
+    }
+
+    private void bloquearAdolescente(Connection c, long cpf) throws SQLException {
+        try (var s = c.prepareStatement("SELECT cpf_adolescente FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
+            s.setLong(1, cpf);
+            try (var r = s.executeQuery()) {
+                if (!r.next()) throw new IllegalArgumentException("Adolescente não encontrado.");
+            }
         }
     }
 
     public boolean excluir(Frequencia f) {
         exigir(FREQUENCIA_EXCLUIR);
-
-        try(Connection c=ConnectionFactory.getConnection()) {
+        try (Connection c = ConnectionFactory.getConnection()) {
             c.setAutoCommit(false);
             try {
-                try(PreparedStatement s=c.prepareStatement("SELECT cpf_adolescente FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
-                    s.setLong(1,f.getCpfAdolescente());
-                    s.executeQuery().close();
-                }
-                YearMonth mes=YearMonth.from(f.getDataPresenca());
-                boolean irregularAntes=temDescumprimento(c,f.getCpfAdolescente(),mes);
+                exigirEmTransacao(c, FREQUENCIA_EXCLUIR);
+                bloquearAdolescente(c, f.getCpfAdolescente());
+                YearMonth mes = YearMonth.from(f.getDataPresenca());
+                boolean irregularAntes = temDescumprimento(c, f.getCpfAdolescente(), mes);
                 boolean excluiu;
-                try(PreparedStatement s=c.prepareStatement("DELETE FROM Frequencia WHERE cpf_adolescente=? AND id_atividade=? AND data_presenca=?")) {
-                    s.setLong(1,f.getCpfAdolescente()); s.setInt(2,f.getIdAtividade()); s.setObject(3,f.getDataPresenca());
-                    excluiu=s.executeUpdate()==1;
+                try (var s = c.prepareStatement("DELETE FROM Frequencia WHERE cpf_adolescente=? AND id_atividade=? AND data_presenca=?")) {
+                    preencherChave(s, 1, f);
+                    excluiu = s.executeUpdate() == 1;
                 }
-                if(excluiu) sincronizarStatusAdolescente(c,f.getCpfAdolescente(),mes,irregularAntes);
-                c.commit(); return excluiu;
-            } catch(SQLException|RuntimeException e) { c.rollback(); throw e; }
-        } catch(SQLException e) { throw new IllegalStateException("Não foi possível excluir o lançamento.",e); }
+                if (excluiu) sincronizarStatusAdolescente(c, f.getCpfAdolescente(), mes, irregularAntes);
+                c.commit();
+                return excluiu;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Não foi possível excluir o lançamento.", e);
+        }
     }
 
     /** Datas distintas: duas no mês, ou duas na virada separadas por até 15 dias corridos. */
@@ -163,7 +314,7 @@ public class FrequenciaDAO {
 
     private List<Frequencia> listar(long cpf,LocalDate inicio,LocalDate fim,boolean incluirJustificativas) {
         List<Frequencia> lista=new ArrayList<>();
-        boolean medidas = pode(MEDIDA_CONSULTAR);
+        boolean medidas = pode(FREQUENCIA_MEDIDA_VINCULAR) || pode(MEDIDA_CONSULTAR);
         String horas = pode(HORAS_PSC_CONSULTAR) ? "f.horas_cumpridas" : "0";
         String notas = incluirJustificativas ? "f.observacoes" : "NULL::text";
         String vinculo = medidas ? "f.id_medida,m.tipo_medida" : "NULL::integer AS id_medida,NULL::text AS tipo_medida";

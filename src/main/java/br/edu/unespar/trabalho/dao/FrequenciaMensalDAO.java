@@ -23,7 +23,7 @@ public class FrequenciaMensalDAO {
                     .map(a -> new FrequenciaMensalDTO(a, List.of(), registros.getOrDefault(a.getCpf(), List.of()), mes, false))
                     .toList();
         }
-        var adolescentes=new AdolescenteDAO().listarCadastros();
+        var adolescentes=pode(ADOLESCENTE_CONSULTAR) ? new AdolescenteDAO().listarCadastros() : listarParticipantes();
         var medidas=new MedidaSocioeducativaDAO().listarParaFrequencia(0).stream().collect(Collectors.groupingBy(MedidaSocioeducativa::getCpfAdolescente));
         var frequencias=new FrequenciaDAO().listar(0,LocalDate.of(1900,1,1),fimConsulta).stream().collect(Collectors.groupingBy(Frequencia::getCpfAdolescente));
         List<FrequenciaMensalDTO> lista=new ArrayList<>();

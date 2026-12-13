@@ -84,8 +84,13 @@ public class EquipeTecnicaController {
     @FXML public void filtrarCargoEducadorSocial(ActionEvent e) { filtrarCargo(EDUCADOR_SOCIAL,btnCargoEducadorSocial); }
     @FXML public void novoMembro() { abrirFormulario(null); }
 
-    private void abrirFormulario(EquipeTecnica existente) {
+    private void abrirFormulario(EquipeTecnica selecionado) {
         AutorizacaoService.exigir(USUARIO_GERENCIAR);
+        EquipeTecnica existente = selecionado == null ? null : dao.buscarPorCpf(selecionado.getCpf());
+        if (selecionado != null && existente == null) {
+            atualizar();
+            return;
+        }
         Dialog<ButtonType> dialogo=new Dialog<>(); dialogo.setTitle(existente==null?"Cadastrar profissional e conta":"Editar profissional e conta");
         dialogo.initOwner(listMembros.getScene().getWindow());
         GridPane grade=new GridPane(); grade.setHgap(14); grade.setVgap(10); grade.setPadding(new Insets(20));
@@ -102,13 +107,34 @@ public class EquipeTecnicaController {
         funcao.getEditor().setPromptText("Selecione ou digite um cargo");
         funcao.getEditor().setStyle("-fx-text-fill: #2b2b2b; -fx-background-color: white;");
         DatePicker nascimento=new DatePicker(); ComboBox<NivelAcesso> perfil=new ComboBox<>(FXCollections.observableArrayList(NivelAcesso.values()));
+        perfil.setId("perfilProfissional");
         DatasFormulario.configurarDigitacao(nascimento);
         configurarSeletorPerfil(perfil);
         CheckBox ativo=new CheckBox("Conta ativa"); ativo.setSelected(true);
         FormularioNovaSenha senhas = existente == null ? new FormularioNovaSenha() : null;
         Label erro=new Label(); erro.setWrapText(true); erro.setMaxWidth(480); erro.setStyle("-fx-text-fill: #a02020;");
         String[] rotulos={"CPF *","Nome completo *","Nascimento *","Telefone com DDD","E-mail","Cargo / função *","Login *","Perfil *"};
-        javafx.scene.Node[] campos={cpf,nome,nascimento,contato,email,funcao,login,perfil};
+        var configuracao = new javafx.beans.property.SimpleObjectProperty<java.util.Map<Operacao, Boolean>>();
+        var personalizar = new Button("Personalizar");
+        personalizar.setId("personalizarPermissoes");
+        boolean propriaConta = existente != null && Sessao.getUsuarioLogado().getCpfEquipe() == existente.getCpf();
+        perfil.setDisable(propriaConta);
+        personalizar.disableProperty().bind(perfil.valueProperty().isNull().or(
+                new javafx.beans.property.SimpleBooleanProperty(propriaConta)));
+        perfil.valueProperty().addListener((obs, anterior, novo) -> configuracao.set(null));
+        personalizar.setOnAction(evento -> {
+            try {
+                AutorizacaoService.exigir(PERMISSAO_INDIVIDUAL_GERENCIAR);
+                var atuais = configuracao.get();
+                if (atuais == null) atuais = existente != null && existente.getNivelAcesso() == perfil.getValue()
+                        ? existente.getPermissoesIndividuais() : java.util.Map.of();
+                DialogoPermissoesIndividuais.abrir(dialogo.getDialogPane().getScene().getWindow(), perfil.getValue(), atuais)
+                        .ifPresent(configuracao::set);
+            } catch (RuntimeException ex) {
+                erro.setText(ex.getMessage());
+            }
+        });
+        javafx.scene.Node[] campos={cpf,nome,nascimento,contato,email,funcao,login,new HBox(8,perfil,personalizar)};
         if (existente!=null) rotulos[0]="CPF";
         for(int i=0;i<campos.length;i++) grade.addRow(i,new Label(rotulos[i]),campos[i]);
         grade.addRow(campos.length, rotuloIdentificador, identificador);
@@ -158,7 +184,20 @@ public class EquipeTecnicaController {
                 m.setCargoFuncao(cargoSelecionado); m.setLogin(login.getText()); m.setNivelAcesso(perfil.getValue()); m.setAtivo(ativo.isSelected());
                 m.setIdentificadorProfissional(identificador.getText());
                 if(senhas!=null) m.setSenha(senhas.senhaValidada());
-                try { if(existente==null) dao.inserir(m); else dao.atualizar(m); }
+                try {
+                    if (existente != null && existente.getNivelAcesso() != m.getNivelAcesso()) {
+                        var confirmacao = new Alert(Alert.AlertType.CONFIRMATION,
+                                "A troca de perfil remove as personalizações anteriores. Deseja aplicar o novo perfil?",
+                                ButtonType.OK, ButtonType.CANCEL);
+                        confirmacao.initOwner(dialogo.getDialogPane().getScene().getWindow());
+                        if (confirmacao.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+                            event.consume();
+                            return;
+                        }
+                    }
+                    if (existente == null) dao.inserir(m, configuracao.get());
+                    else dao.atualizar(m, configuracao.get(), existente.getVersaoSessao());
+                }
                 finally { m.setSenha(null); }
                 if(Sessao.validarContaAtual()) atualizar();
             } catch(java.time.DateTimeException ex) {

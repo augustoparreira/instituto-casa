@@ -9,8 +9,8 @@ operacional, um banco com dados reais ou a base pessoal de outro desenvolvedor.
    administrativa local. Não reutilize uma base existente.
 2. Aplique `src/test/resources/schema_original.sql` e, nesta ordem,
    `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
-   `sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql` e
-   `sql/desligamento_institucional.sql` e `sql/identificador_profissional.sql` nesta versão.
+   `sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql`,
+   `sql/desligamento_institucional.sql` e `sql/identificador_profissional.sql`.
 3. Crie o marcador **somente nessa base**:
 
    ```sql
@@ -32,6 +32,9 @@ operacional, um banco com dados reais ou a base pessoal de outro desenvolvedor.
 
    No pgAdmin, selecione essa base na Query Tool e execute o arquivo inteiro
    como uma única sessão.
+5. Confira os [privilégios da conta JDBC](manutencao-tecnica.md#atualizar-o-cadastro-de-profissionais)
+   e valide a conexão do aplicativo. Depois, em uma base sem contas, crie o
+   [primeiro administrador fictício](../ADMINISTRACAO.md).
 
 O arquivo é uma única instrução `DO` no servidor. O bloco fixa o
 `search_path`, confere o nome e o marcador antes de qualquer exclusão e

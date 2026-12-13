@@ -1,5 +1,6 @@
 -- SOMENTE para a base descartavel casa_apresentacao, com marcador instalado
 -- conforme docs/ambiente-demonstracao.md. Nunca executar na base operacional.
+-- Antes da carga, aplique o esquema e as migracoes do guia, incluindo identificador_profissional.sql.
 -- A validacao e a carga formam uma unica instrucao atomica no servidor.
 DO $casa$
 BEGIN

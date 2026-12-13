@@ -11,16 +11,22 @@ com `CASA_DB_URL`, `CASA_DB_USER` e `CASA_DB_PASSWORD` ou com as propriedades JV
 2. Na base escolhida, aplique `sql/usuarios_seguranca.sql` com interrupção em erro.
    O script adiciona estado, versão de sessão e formato da senha. Se encontrar logins
    equivalentes ou perfis inválidos, a transação é revertida. Revise os registros antes de tentar novamente.
+   Conclua as demais migrações pendentes na [ordem de preparação](docs/manutencao-tecnica.md#preparar-e-atualizar-uma-base),
+   incluindo `sql/identificador_profissional.sql` após a retenção. Confira os
+   privilégios de leitura, inclusão e atualização do identificador para a conta JDBC.
 3. Num terminal interativo, execute a classe
    `br.edu.unespar.trabalho.util.AdministracaoInicial` com o argumento `migrar-senhas`.
    Use o classpath do projeto compilado com o driver JDBC. A conversão preserva as senhas
    existentes, usa salt individual e é transacional e reexecutável. O login só aceita o formato convertido.
 4. Confira o acesso com uma conta administrativa ativa e distribua a versão atualizada.
 
-Para uma instalação sem contas, execute a mesma classe com `criar-administrador`, após
-aplicar a migração. A senha é solicitada sem eco. A criação inicial exige uma tabela de
-contas vazia. Se a base existente tiver contas, mas nenhum administrador ativo, a
-recuperação deve ser conduzida pelo responsável pelo banco.
+Para uma instalação sem contas, aplique o esquema e todas as migrações na ordem
+acima, conceda os privilégios existentes à conta JDBC e confirme **Testar conexão**.
+Só então execute a mesma classe com `criar-administrador`. O identificador fica
+vazio na criação inicial e pode ser preenchido depois pelo cadastro. A senha é
+solicitada sem eco. A criação inicial exige uma tabela de contas vazia. Se a base
+existente tiver contas, mas nenhum administrador ativo, a recuperação deve ser
+conduzida pelo responsável pelo banco.
 
 O administrador gerencia as contas pelo menu **Equipe Técnica**. Desativação preserva
 os vínculos. A senha própria é alterada pelo menu lateral e requer novo login.

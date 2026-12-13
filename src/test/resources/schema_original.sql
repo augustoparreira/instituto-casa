@@ -1,5 +1,5 @@
--- Referência anterior às migrações. Para a estrutura atual de retenção,
--- aplique sql/desligamento_institucional.sql depois de sql/usuarios_seguranca.sql.
+-- Referência anterior às migrações. Para uma base atual, siga a ordem em
+-- docs/manutencao-tecnica.md, incluindo sql/identificador_profissional.sql.
 CREATE TABLE Pessoa ( 
   cpf BIGINT NOT NULL, 
   nome_completo VARCHAR(80) NOT NULL, 

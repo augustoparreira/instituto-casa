@@ -2,9 +2,9 @@ package br.edu.unespar.trabalho.util;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.Predicate;
 
 /** Confere os objetos e os privilégios usados pelos DAOs, sem executar operações de negócio. */
 final class ContratoEsquemaJdbc {
@@ -24,9 +24,9 @@ final class ContratoEsquemaJdbc {
             new Tabela("adolescente", "cpf_adolescente naturalidade genero cor_raca status observacoes imm vale_transporte medida_protetiva pia_enviado",
                     "cpf_adolescente naturalidade genero cor_raca status observacoes imm vale_transporte medida_protetiva pia_enviado",
                     "naturalidade genero cor_raca status observacoes imm vale_transporte medida_protetiva pia_enviado", false),
-            new Tabela("equipetecnica", "cpf_equipe login senha cargo_funcao nivel_acesso ativo versao_sessao senha_formato",
-                    "cpf_equipe login senha cargo_funcao nivel_acesso ativo senha_formato",
-                    "login senha cargo_funcao nivel_acesso ativo versao_sessao senha_formato", false),
+            new Tabela("equipetecnica", "cpf_equipe login senha cargo_funcao nivel_acesso ativo versao_sessao senha_formato identificador_profissional",
+                    "cpf_equipe login senha cargo_funcao nivel_acesso ativo senha_formato identificador_profissional",
+                    "login senha cargo_funcao nivel_acesso ativo versao_sessao senha_formato identificador_profissional", false),
             new Tabela("responsavel", "cpf_responsavel parentesco contato_principal",
                     "cpf_responsavel parentesco contato_principal", "", false),
             new Tabela("responsabiliza", "cpf_responsavel cpf_adolescente parentesco_vinculo principal",
@@ -69,7 +69,7 @@ final class ContratoEsquemaJdbc {
                     false, "id_desligamento")
     );
 
-    private record Coluna(boolean ler, boolean inserir, boolean atualizar, boolean identidade) {}
+    private record Coluna(boolean ler, boolean inserir, boolean atualizar, boolean identidade, boolean textoOpcional) {}
     private record Permissoes(boolean excluir, boolean bloquearContas, HashMap<String, Coluna> colunas) {}
 
     private static final String CONSULTA = """
@@ -79,7 +79,10 @@ final class ContratoEsquemaJdbc {
                    a.attidentity <> '' AND pg_catalog.pg_get_serial_sequence(
                        pg_catalog.format('%I.%I', n.nspname, c.relname), a.attname) IS NOT NULL,
                    pg_catalog.has_table_privilege(c.oid, 'DELETE'),
-                   pg_catalog.has_table_privilege(c.oid, 'UPDATE,DELETE,TRUNCATE')
+                   pg_catalog.has_table_privilege(c.oid, 'UPDATE,DELETE,TRUNCATE'),
+                   NOT a.attnotnull AND a.attgenerated = '' AND (
+                       a.atttypid = 'pg_catalog.text'::pg_catalog.regtype OR
+                       (a.atttypid = 'pg_catalog.varchar'::pg_catalog.regtype AND a.atttypmod = -1))
             FROM pg_catalog.unnest(?::text[]) AS nomes(nome)
             JOIN pg_catalog.pg_class c ON c.oid = pg_catalog.to_regclass(nomes.nome) AND c.relkind IN ('r','p')
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -110,7 +113,7 @@ final class ContratoEsquemaJdbc {
                         encontradas.put(tabela, new Permissoes(resultado.getBoolean(7), resultado.getBoolean(8), new HashMap<>()));
                     }
                     encontradas.get(tabela).colunas().put(resultado.getString(2), new Coluna(resultado.getBoolean(3),
-                            resultado.getBoolean(4), resultado.getBoolean(5), resultado.getBoolean(6)));
+                            resultado.getBoolean(4), resultado.getBoolean(5), resultado.getBoolean(6), resultado.getBoolean(9)));
                 }
             }
         } finally {
@@ -126,21 +129,26 @@ final class ContratoEsquemaJdbc {
             if (!exigida.identidade().isEmpty() && !atual.colunas().get(exigida.identidade()).identidade()) {
                 throw esquema(exigida.nome() + "." + exigida.identidade() + " (sequência de identidade)");
             }
-            if (!exigida.ler().isEmpty() && Arrays.stream(exigida.ler().split(" "))
-                    .anyMatch(coluna -> !atual.colunas().get(coluna).ler())) {
-                throw permissao(exigida.nome(), "leitura");
+            if ("equipetecnica".equals(exigida.nome()) && !atual.colunas().get("identificador_profissional").textoOpcional()) {
+                throw new ConfiguracaoConexao.Falha("A coluna equipetecnica.identificador_profissional deve aceitar valores nulos "
+                        + "e ser gravável, com tipo text ou varchar sem limite.");
             }
-            if (!exigida.inserir().isEmpty() && Arrays.stream(exigida.inserir().split(" "))
-                    .anyMatch(coluna -> !atual.colunas().get(coluna).inserir())) {
-                throw permissao(exigida.nome(), "inclusão");
-            }
-            if (!exigida.atualizar().isEmpty() && Arrays.stream(exigida.atualizar().split(" "))
-                    .anyMatch(coluna -> !atual.colunas().get(coluna).atualizar())) {
-                throw permissao(exigida.nome(), "edição");
-            }
+            exigirPermissoes(exigida.nome(), atual, exigida.ler(), Coluna::ler, "leitura");
+            exigirPermissoes(exigida.nome(), atual, exigida.inserir(), Coluna::inserir, "inclusão");
+            exigirPermissoes(exigida.nome(), atual, exigida.atualizar(), Coluna::atualizar, "edição");
             if (exigida.excluir() && !atual.excluir()) throw permissao(exigida.nome(), "exclusão");
             if ("equipetecnica".equals(exigida.nome()) && !atual.bloquearContas()) {
                 throw permissao(exigida.nome(), "bloqueio de tabela durante a administração de contas");
+            }
+        }
+    }
+
+    private static void exigirPermissoes(String tabela, Permissoes atual, String colunas,
+                                          Predicate<Coluna> permitida, String operacao) {
+        if (colunas.isEmpty()) return;
+        for (String coluna : colunas.split(" ")) {
+            if (!permitida.test(atual.colunas().get(coluna))) {
+                throw permissao(tabela + "." + coluna, operacao);
             }
         }
     }

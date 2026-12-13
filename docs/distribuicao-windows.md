@@ -89,6 +89,9 @@ JDBC, incluindo PIA, Agenda, Relatórios e retenção. Confere as sequências da
 três colunas de identidade e os privilégios efetivos de leitura, inclusão,
 edição e exclusão usados pelos fluxos da aplicação. No PIA, a conta precisa
 consultar e atualizar o envio. O teste não exige criar ou excluir planos. A
+coluna `equipetecnica.identificador_profissional` precisa estar presente,
+aceitar nulos e ser gravável como `text` ou `varchar` sem limite. O teste
+verifica leitura, inclusão e edição da coluna pela conta JDBC. A
 administração de contas também precisa
 do privilégio de tabela que permita o bloqueio existente em EquipeTecnica.
 Conceder UPDATE nessa tabela atende ao bloqueio sem introduzir privilégios de

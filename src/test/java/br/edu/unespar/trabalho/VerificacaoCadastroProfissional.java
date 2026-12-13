@@ -4,6 +4,7 @@ import br.edu.unespar.trabalho.dao.EquipeTecnicaDAO;
 import br.edu.unespar.trabalho.model.EquipeTecnica;
 import br.edu.unespar.trabalho.model.NivelAcesso;
 import br.edu.unespar.trabalho.service.AcessoNegadoException;
+import br.edu.unespar.trabalho.util.ConfiguracaoConexao;
 import br.edu.unespar.trabalho.util.ConnectionFactory;
 import br.edu.unespar.trabalho.util.Sessao;
 import javafx.application.Platform;
@@ -14,7 +15,10 @@ import javafx.scene.control.TextField;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
@@ -100,7 +104,10 @@ public final class VerificacaoCadastroProfissional {
         }
         executarSql("src/test/resources/schema_original.sql");
         executarSql("sql/ajustes_cadastro_frequencia.sql");
+        executarSql("sql/agenda.sql");
+        executarSql("sql/relatorios_acompanhamento.sql");
         executarSql("sql/usuarios_seguranca.sql");
+        executarSql("sql/desligamento_institucional.sql");
         try (var c = ConnectionFactory.getConnection(); var s = c.createStatement()) {
             s.execute("""
                 INSERT INTO Pessoa(cpf,nome_completo,data_nascimento)
@@ -115,7 +122,61 @@ public final class VerificacaoCadastroProfissional {
                 p.executeUpdate();
             }
         }
-        executarSql(MIGRACAO);
+        testarContratoJdbc();
+    }
+
+    private static void testarContratoJdbc() throws Exception {
+        String papel = "cadastro_jdbc_" + UUID.randomUUID().toString().replace("-", "");
+        char[] senha = UUID.randomUUID().toString().toCharArray();
+        try (var c = ConnectionFactory.getConnection(); var s = c.createStatement()) {
+            int porta;
+            try (var r = s.executeQuery("SELECT inet_server_port()")) {
+                r.next();
+                porta = r.getInt(1);
+            }
+            var dados = new ConfiguracaoConexao.Dados("127.0.0.1", porta, c.getCatalog(), papel, "");
+            s.execute("CREATE ROLE " + papel + " LOGIN PASSWORD " + s.enquoteLiteral(new String(senha)));
+            String colunas = "cpf_equipe,login,senha,cargo_funcao,nivel_acesso,ativo,versao_sessao,senha_formato";
+            s.execute("""
+                    GRANT USAGE ON SCHEMA public TO %1$s;
+                    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %1$s;
+                    REVOKE SELECT, INSERT, UPDATE ON EquipeTecnica FROM %1$s;
+                    GRANT SELECT (%2$s), INSERT (%2$s), UPDATE (%2$s) ON EquipeTecnica TO %1$s;
+                    """.formatted(papel, colunas));
+            rejeitarConexao(dados, senha, "esquema esperado", "coluna ainda ausente");
+            executarSql(MIGRACAO);
+            s.execute("ALTER TABLE EquipeTecnica ALTER COLUMN identificador_profissional TYPE integer USING NULL::integer");
+            rejeitarConexao(dados, senha, "tipo text ou varchar sem limite", "tipo incompatível");
+            s.execute("ALTER TABLE EquipeTecnica ALTER COLUMN identificador_profissional TYPE text");
+            s.execute("""
+                    GRANT SELECT (identificador_profissional), INSERT (identificador_profissional),
+                        UPDATE (identificador_profissional) ON EquipeTecnica TO %s
+                    """.formatted(papel));
+            for (var privilegio : Map.of("SELECT", "leitura", "INSERT", "inclusão", "UPDATE", "edição").entrySet()) {
+                String concessao = privilegio.getKey() + " (identificador_profissional) ON EquipeTecnica";
+                s.execute("REVOKE " + concessao + " FROM " + papel);
+                rejeitarConexao(dados, senha, "permissão de " + privilegio.getValue(), "sem " + privilegio.getKey());
+                s.execute("GRANT " + concessao + " TO " + papel);
+            }
+            ConfiguracaoConexao.testar(dados, senha);
+            verifica(true, "conexão aceita com a migração e os três privilégios de coluna");
+        } finally {
+            Arrays.fill(senha, '\0');
+        }
+    }
+
+    private static void rejeitarConexao(ConfiguracaoConexao.Dados dados, char[] senha, String mensagem, String cenario) {
+        try {
+            ConfiguracaoConexao.testar(dados, senha);
+        } catch (ConfiguracaoConexao.Falha falha) {
+            String diagnostico = falha.getMessage();
+            verifica(diagnostico.contains(mensagem)
+                            && diagnostico.contains("equipetecnica.identificador_profissional")
+                            && !diagnostico.contains(dados.usuario()) && !diagnostico.contains(new String(senha)),
+                    "teste de conexão recusa " + cenario + " com diagnóstico sem credenciais");
+            return;
+        }
+        throw new AssertionError("Teste de conexão aceitou cenário incompatível: " + cenario);
     }
 
     private static void testarInterface() throws Exception {

@@ -21,7 +21,7 @@ Use um servidor e banco explicitamente identificados. Antes de qualquer
 migração, confirme o destino, interrompa as sessões do aplicativo e produza
 um backup recuperável. Para uma base nova, aplique o esquema base e, em ordem,
 `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
-`sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql` e
+`sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql`,
 `sql/desligamento_institucional.sql` e `sql/identificador_profissional.sql`. O esquema
 base utilizado nos ensaios está em `src/test/resources/schema_original.sql`;
 um técnico deve conferir se corresponde à instalação institucional antes de
@@ -30,17 +30,37 @@ usá-lo fora de testes. Use `psql -v ON_ERROR_STOP=1` nas migrações.
 ### Atualizar o cadastro de profissionais
 
 Na base já atualizada até a retenção, aplique `sql/identificador_profissional.sql`
-antes de usar o novo cadastro, apontando explicitamente para a base autorizada.
+antes de criar o primeiro administrador ou usar o novo cadastro, apontando
+explicitamente para a base autorizada.
 A migração adiciona uma coluna de texto opcional, sem valor padrão ou unicidade.
 As contas existentes ficam com identificador vazio até que o dado seja informado.
+
+Depois da migração, o teste de conexão exige a coluna gravável, com tipo
+`text` ou `varchar` sem limite e que aceite `NULL`. Confira os privilégios
+efetivos `SELECT`, `INSERT` e `UPDATE`. Se a conta já tem os três na tabela,
+eles cobrem a coluna nova. Quando as concessões são por coluna, aplique a
+concessão abaixo após a migração, ajustando o esquema e substituindo o papel
+de exemplo pelo papel JDBC autorizado:
+
+```sql
+GRANT SELECT (identificador_profissional), INSERT (identificador_profissional),
+      UPDATE (identificador_profissional)
+ON TABLE public.equipetecnica TO papel_jdbc_da_aplicacao;
+```
+
+O exemplo complementa os privilégios já necessários aos outros campos e ao
+bloqueio da tabela na administração de contas. Rode **Testar conexão** com a
+conta da aplicação e resolva qualquer pendência apontada antes de continuar.
 
 Para verificar a migração e o cadastro, crie uma base isolada e vazia
 `casa_cadastro_profissional_teste` em loopback, configure as variáveis de conexão
 para ela e execute `./scripts/verificar.ps1 -CadastroProfissional -Interface`.
+Use uma conta administrativa do servidor descartável para preparar a base e
+criar o papel JDBC fictício que exercita a falta de cada privilégio.
 
 ### Atualizar para a versão com retenção
 
-- Em uma base já atualizada até `usuarios_seguranca.sql`, aplique somente
+- Em uma base já atualizada até `usuarios_seguranca.sql`, aplique
   `desligamento_institucional.sql` com o aplicativo fechado, em transação
   (`psql -X -v ON_ERROR_STOP=1 --single-transaction -f sql/desligamento_institucional.sql`,
   informando explicitamente host, porta, banco e usuário autorizados).
@@ -48,6 +68,8 @@ para ela e execute `./scripts/verificar.ps1 -CadastroProfissional -Interface`.
   começa sem períodos e mantém os cadastros existentes. Publique a nova
   aplicação junto com a migração e retire de uso a versão anterior, que
   desconhece a proteção contra reativação de desligados.
+  Para usar a versão com o novo cadastro profissional, aplique em seguida
+  `sql/identificador_profissional.sql` e confira os privilégios JDBC.
 - O Administrador é o único perfil com as cinco operações de retenção.
   A conta JDBC da aplicação precisa de leitura, inserção e atualização na
   nova tabela e de acesso à sequência de identidade conforme a instalação.

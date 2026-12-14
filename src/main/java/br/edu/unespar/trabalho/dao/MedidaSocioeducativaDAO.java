@@ -29,8 +29,8 @@ public class MedidaSocioeducativaDAO {
             try {
                 var permissoes = exigirEmTransacao(c, edicao ? MEDIDA_EDITAR : MEDIDA_CADASTRAR);
                 boolean podeAlterarHistorico = permissoes.contains(SIGILOSO_ALTERAR);
-                if (!podeAlterarHistorico && m.getHistoricoInfracional() != null
-                        && !m.getHistoricoInfracional().isBlank())
+                String historicoSolicitado = m.getHistoricoInfracional();
+                if (!edicao && !podeAlterarHistorico && historicoSolicitado != null && !historicoSolicitado.isBlank())
                     throw new br.edu.unespar.trabalho.service.AcessoNegadoException();
                 // Serializa alterações de medidas e frequências do mesmo adolescente.
                 try(PreparedStatement lock=c.prepareStatement("SELECT cpf_adolescente FROM Adolescente WHERE cpf_adolescente=? FOR UPDATE")) {
@@ -44,11 +44,16 @@ public class MedidaSocioeducativaDAO {
                     try(ResultSet r=s.executeQuery()) { if(r.next()) throw new IllegalArgumentException("Já há uma medida desse tipo neste período. Edite ou encerre a anterior antes de cadastrar outra."); }
                 }
                 if(edicao) {
-                    try(PreparedStatement s=c.prepareStatement("SELECT data_fim FROM MedidaSocioeducativa WHERE id_medida=? AND cpf_adolescente=?")) {
+                    try(PreparedStatement s=c.prepareStatement("SELECT data_fim,historico_infracional FROM MedidaSocioeducativa WHERE id_medida=? AND cpf_adolescente=?")) {
                         s.setInt(1,m.getIdMedida()); s.setLong(2,m.getCpfAdolescente());
                         try(ResultSet rs=s.executeQuery()) {
-                            if(rs.next() && !java.util.Objects.equals(rs.getObject(1,LocalDate.class),m.getDataFim()))
-                                exigir(MEDIDA_ENCERRAR);
+                            if (rs.next()) {
+                                if (!java.util.Objects.equals(rs.getObject(1,LocalDate.class),m.getDataFim()))
+                                    exigir(MEDIDA_ENCERRAR);
+                                if (!podeAlterarHistorico && historicoSolicitado != null
+                                        && !historicoSolicitado.equals(java.util.Objects.toString(rs.getString(2), "")))
+                                    throw new br.edu.unespar.trabalho.service.AcessoNegadoException();
+                            }
                         }
                     }
 
@@ -66,7 +71,7 @@ public class MedidaSocioeducativaDAO {
                         : "INSERT INTO MedidaSocioeducativa(reincidencia,tipo_medida,data_inicio,historico_infracional,duracao_meses,duracao_horas,data_fim,id_medida,cpf_adolescente) VALUES(?,?,?,?,?,?,?,?,?)";
                 try(PreparedStatement s=c.prepareStatement(sql)) {
                     s.setBoolean(1,m.isReincidencia()); s.setString(2,m.getTipoMedida().getCodigo()); s.setObject(3,m.getDataInicio());
-                    s.setString(4,podeAlterarHistorico ? m.getHistoricoInfracional() : null);
+                    s.setString(4,podeAlterarHistorico ? historicoSolicitado : null);
                     s.setObject(5,m.getDuracaoMeses()); s.setObject(6,m.getDuracaoHoras());
                     s.setObject(7,m.getDataFim()); s.setInt(8,m.getIdMedida()); s.setLong(9,m.getCpfAdolescente());
                     if(s.executeUpdate()!=1) throw new SQLException("Medida não encontrada.");

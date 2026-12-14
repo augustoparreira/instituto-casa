@@ -131,6 +131,7 @@ public class DetalhesAdolescenteController {
     @FXML private TextField txtDuracao;
     @FXML private CheckBox chkReincidencia;
     @FXML private TextArea txtHistorico;
+    private String historicoMedidaOriginal;
     @FXML private Button btnEditarMedida, btnDefinirReferencia;
 
     @FXML private Label lblTecnicoAtual;
@@ -429,6 +430,7 @@ public class DetalhesAdolescenteController {
 
     @FXML public void novaMedida() {
         exigir(MEDIDA_CADASTRAR);
+        historicoMedidaOriginal = "";
         idMedidaEdicao=null; cmbTipoMedida.setValue(null); dpInicioMedida.setValue(null); dpFimMedida.setValue(null);
         txtDuracao.clear(); txtHistorico.clear(); chkReincidencia.setSelected(false); alternar(boxMedidaForm,true);
     }
@@ -438,7 +440,8 @@ public class DetalhesAdolescenteController {
         idMedidaEdicao=m.getIdMedida(); cmbTipoMedida.setValue(m.getTipoMedida());
         dpInicioMedida.setValue(m.getDataInicio()); dpFimMedida.setValue(m.getDataFim());
         txtDuracao.setText(String.valueOf(m.isPSC()?m.getDuracaoHoras():m.getDuracaoMeses()));
-        txtHistorico.setText(m.getHistoricoInfracional()); chkReincidencia.setSelected(m.isReincidencia()); alternar(boxMedidaForm,true);
+        historicoMedidaOriginal = java.util.Objects.toString(m.getHistoricoInfracional(), "");
+        txtHistorico.setText(historicoMedidaOriginal); chkReincidencia.setSelected(m.isReincidencia()); alternar(boxMedidaForm,true);
     }
     @FXML public void cancelarMedida() { idMedidaEdicao=null; alternar(boxMedidaForm,cmbMedidaPerfil.getItems().isEmpty()); }
 
@@ -558,7 +561,8 @@ public class DetalhesAdolescenteController {
             medida.setTipoMedida(tipo);
             medida.setDataInicio(dpInicioMedida.getValue());
             medida.setReincidencia(chkReincidencia.isSelected());
-            medida.setHistoricoInfracional(txtHistorico.getText());
+            if (pode(SIGILOSO_ALTERAR) && !java.util.Objects.equals(historicoMedidaOriginal, txtHistorico.getText()))
+                medida.setHistoricoInfracional(txtHistorico.getText());
             if (tipo == TipoMedida.PSC) {
                 medida.setDuracaoHoras(duracao);
             } else {

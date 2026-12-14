@@ -11,7 +11,7 @@ operacional, um banco com dados reais ou a base pessoal de outro desenvolvedor.
    `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
    `sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql`,
    `sql/desligamento_institucional.sql`, `sql/identificador_profissional.sql`
-   e `sql/permissoes_individuais.sql`.
+   `sql/permissoes_individuais.sql` e `sql/controle_versao_frequencia.sql`.
 3. Crie o marcador **somente nessa base**:
 
    ```sql

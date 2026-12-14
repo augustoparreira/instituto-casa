@@ -27,6 +27,7 @@ final class VerificacaoContas {
             s.execute(migracao);
             s.execute(Files.readString(Path.of("sql/identificador_profissional.sql")));
             s.execute(Files.readString(Path.of("sql/permissoes_individuais.sql")));
+            s.execute(Files.readString(Path.of("sql/controle_versao_frequencia.sql")));
             // Guarda o registro legado da agenda e testa o bootstrap com a tabela vazia.
             s.execute("CREATE TABLE conta_legada_teste AS SELECT * FROM EquipeTecnica");
             s.execute("DELETE FROM EquipeTecnica");

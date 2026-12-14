@@ -71,7 +71,7 @@ public final class VerificacaoRetencao {
     private static void preparar() throws Exception {
         for (String arquivo : List.of("src/test/resources/schema_original.sql", "sql/ajustes_cadastro_frequencia.sql",
                 "sql/agenda.sql", "sql/relatorios_acompanhamento.sql", "sql/usuarios_seguranca.sql",
-                "sql/identificador_profissional.sql", "sql/permissoes_individuais.sql"))
+                "sql/identificador_profissional.sql", "sql/permissoes_individuais.sql", "sql/controle_versao_frequencia.sql"))
             sql(Files.readString(Path.of(arquivo)));
         sql("""
                 INSERT INTO Pessoa(cpf,nome_completo,data_nascimento,contato) VALUES

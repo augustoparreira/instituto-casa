@@ -1,6 +1,7 @@
 package br.edu.unespar.trabalho.model;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 public class Frequencia {
     private long cpfAdolescente;
@@ -14,6 +15,9 @@ public class Frequencia {
     public void setTipoMedida(TipoMedida v) { tipoMedida = v; }
     private String observacoes;
     private String nomeAtividade;
+    private UUID versaoEdicao;
+    public UUID getVersaoEdicao() { return versaoEdicao; }
+    public void setVersaoEdicao(UUID versao) { versaoEdicao = versao; }
     public Integer getIdMedida() { return idMedida; }
     public void setIdMedida(Integer v) { idMedida = v; }
     public String getObservacoes() { return observacoes; }

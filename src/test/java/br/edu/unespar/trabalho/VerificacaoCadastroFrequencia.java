@@ -254,7 +254,10 @@ public class VerificacaoCadastroFrequencia {
                 verifica(adao.buscarPorCpf(CPF).getStatus()==StatusAdolescente.EM_DESCUMPRIMENTO,"excluir falta de fevereiro preserva descumprimento de janeiro");
                 freq.registrar(fevereiro2); fevereiro2.setStatusPresenca(StatusPresenca.PRESENTE); freq.atualizar(fevereiro2);
                 verifica(adao.buscarPorCpf(CPF).getStatus()==StatusAdolescente.EM_DESCUMPRIMENTO,"corrigir falta de fevereiro preserva descumprimento de janeiro");
-                freq.excluir(frequencia(at.getIdAtividade(),psc.getIdMedida(),LocalDate.of(2025,1,14),StatusPresenca.FALTA_INJUSTIFICADA,0));
+                LocalDate faltaJaneiro = LocalDate.of(2025,1,14);
+                var faltaRelida = freq.listar(CPF,faltaJaneiro,faltaJaneiro).stream()
+                        .filter(lancamento -> lancamento.getIdAtividade() == at.getIdAtividade()).findFirst().orElseThrow();
+                freq.excluir(faltaRelida);
                 verifica(adao.buscarPorCpf(CPF).getStatus()==StatusAdolescente.ATIVO,"retorna a Ativo quando nenhum mês permanece irregular");
                 freq.registrar(frequencia(at.getIdAtividade(),psc.getIdMedida(),LocalDate.of(2025,1,14),StatusPresenca.FALTA_INJUSTIFICADA,0));
                 freq.excluir(hoje); verifica(mdao.consultarHorasDaMedida(nova.getIdMedida(),LocalDate.now())==0,"exclusão recalcula saldo");

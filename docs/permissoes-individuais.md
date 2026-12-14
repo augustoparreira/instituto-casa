@@ -36,6 +36,8 @@ Uma conta sem acesso operacional recebe uma tela para trocar a senha ou sair.
 3. Para corrigir, selecione o registro na lista do dia. Altere **Data corrigida**
    ou a atividade conforme necessário e use **Salvar frequência**. A operação
    valida duplicidades, vigência e as horas dos dias envolvidos.
+Se outra pessoa alterar ou excluir o lançamento depois de ele ser carregado,
+a gravação é recusada. Recarregue o dia, confira os dados e refaça a edição.
 
 A justificativa original permanece guardada quando o perfil pode corrigir a
 frequência, mas carece da autorização de editar aquele texto. O histórico da
@@ -46,11 +48,15 @@ regra anterior.
 ## PostgreSQL
 
 Na ordem de atualização, aplique `sql/permissoes_individuais.sql` após
-`sql/identificador_profissional.sql`. O teste de conexão inclui as três novas
+`sql/identificador_profissional.sql` e aplique `sql/controle_versao_frequencia.sql`
+em seguida. O teste de conexão inclui as três novas
 tabelas. A conta JDBC precisa de SELECT, INSERT e DELETE em
 `PermissaoIndividual`, INSERT nas colunas gravadas de
 `HistoricoPermissaoIndividual` e `HistoricoCorrecaoFrequencia` e UPDATE nas
-colunas `frequencia.id_atividade` e `frequencia.data_presenca`. As colunas de
+colunas `frequencia.id_atividade` e `frequencia.data_presenca`. A versão do
+lançamento é renovada no PostgreSQL a cada edição. A conta JDBC precisa de
+SELECT em `frequencia.versao_edicao` e o teste de conexão confere a coluna e
+o gatilho que a renova. As colunas de
 identidade dos históricos devem estar presentes. A conta da aplicação usa os
 privilégios de negócio documentados e pode ser separada da conta que aplica a
 migração. As verificações usam o catálogo e os privilégios efetivos.
@@ -66,3 +72,10 @@ credencial e o acesso aos arquivos e às cópias do banco aos responsáveis téc
 
 Para validar com dados fictícios, siga a [preparação do banco de teste](manutencao-tecnica.md)
 e execute `./scripts/verificar.ps1 -CadastroProfissional -Interface`.
+
+Para o ensaio dirigido da Etapa 2.1, prepare uma origem descartável até
+`sql/identificador_profissional.sql` e carregue `src/test/resources/etapa21-origem.sql`.
+Faça backup e restaure em uma base vazia chamada `casa_etapa21_teste` em
+um servidor de loopback. Aplique as duas migrações restantes, conceda os
+privilégios da aplicação a uma conta JDBC sem administração do servidor
+e execute `./scripts/verificar.ps1 -CorrecoesEtapa21` com essa conta.

@@ -99,11 +99,13 @@ autenticação do servidor também exigem procedimento separado. O dump pode
 registrar proprietários e concessões dos objetos, mas o script de teste usa
 `--no-owner --no-privileges` para ignorá-los. Em uma recuperação definitiva,
 reconfigure e valide os papéis, proprietários e privilégios antes do uso.
-Se o backup for anterior ao cadastro com identificador profissional, aplique
-as migrações pendentes na [ordem de preparação](manutencao-tecnica.md#preparar-e-atualizar-uma-base),
-incluindo `sql/identificador_profissional.sql` e `sql/permissoes_individuais.sql`.
+Ao restaurar um backup anterior à versão do aplicativo, aplique as migrações
+pendentes na [ordem de preparação](manutencao-tecnica.md#preparar-e-atualizar-uma-base).
+Para a Etapa 2.1, a sequência final é `sql/identificador_profissional.sql`,
+`sql/permissoes_individuais.sql` e `sql/controle_versao_frequencia.sql`.
 Confira os privilégios JDBC do identificador e das tabelas de permissões e de
-histórico. Execute **Testar conexão** antes de abrir a base restaurada no aplicativo atualizado.
+histórico e a leitura de `frequencia.versao_edicao`. Execute **Testar conexão**
+antes de abrir a base restaurada no aplicativo atualizado.
 O `.gitignore` reduz o risco de adicionar dumps e chaves
 ao Git, mas não protege arquivos já versionados. Backups com dados reais exigem
 acesso restrito e criptografia mantida por ferramenta apropriada; o dump puro

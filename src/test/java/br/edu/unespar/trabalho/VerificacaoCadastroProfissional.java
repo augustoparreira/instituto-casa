@@ -110,6 +110,7 @@ public final class VerificacaoCadastroProfissional {
         executarSql("sql/usuarios_seguranca.sql");
         executarSql("sql/desligamento_institucional.sql");
         executarSql("sql/permissoes_individuais.sql");
+        executarSql("sql/controle_versao_frequencia.sql");
         try (var c = ConnectionFactory.getConnection(); var s = c.createStatement()) {
             s.execute("""
                 INSERT INTO Pessoa(cpf,nome_completo,data_nascimento)

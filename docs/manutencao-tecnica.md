@@ -23,7 +23,7 @@ um backup recuperável. Para uma base nova, aplique o esquema base e, em ordem,
 `sql/ajustes_cadastro_frequencia.sql`, `sql/agenda.sql`,
 `sql/relatorios_acompanhamento.sql`, `sql/usuarios_seguranca.sql`,
 `sql/desligamento_institucional.sql`, `sql/identificador_profissional.sql` e
-`sql/permissoes_individuais.sql`. O esquema
+`sql/permissoes_individuais.sql` e `sql/controle_versao_frequencia.sql`. O esquema
 base utilizado nos ensaios está em `src/test/resources/schema_original.sql`;
 um técnico deve conferir se corresponde à instalação institucional antes de
 usá-lo fora de testes. Use `psql -v ON_ERROR_STOP=1` nas migrações.
@@ -55,9 +55,13 @@ conta da aplicação e resolva qualquer pendência apontada antes de continuar.
 
 ### Atualizar para permissões individuais
 
-Aplique `sql/permissoes_individuais.sql` após o identificador profissional.
-As contas existentes herdam as permissões do próprio perfil. Feche os
-aplicativos antes da atualização e reabra com a versão atualizada.
+Aplique `sql/permissoes_individuais.sql` após o identificador profissional e
+`sql/controle_versao_frequencia.sql` em seguida. Em bases já migradas à Etapa 2,
+aplique a migração de versão da frequência. As contas existentes herdam as
+permissões do próprio perfil até receberem uma personalização. Feche os
+aplicativos antes da atualização e retire os executáveis anteriores de uso
+em todas as estações que acessam a base. As versões antigas ignoram
+permissões individuais e podem gravar sem verificar a versão do lançamento.
 Confira os [privilégios JDBC e os procedimentos de validação](permissoes-individuais.md).
 
 Para verificar a migração e o cadastro, crie uma base isolada e vazia

@@ -1,4 +1,5 @@
-param([switch]$Integracao, [switch]$Interface, [switch]$Retencao, [switch]$Responsaveis, [switch]$CadastroProfissional)
+param([switch]$Integracao, [switch]$Interface, [switch]$Retencao, [switch]$Responsaveis, [switch]$CadastroProfissional,
+      [switch]$CorrecoesEtapa21)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $repoMaven = Join-Path $env:USERPROFILE '.m2/repository'
@@ -26,7 +27,8 @@ if ($LASTEXITCODE -ne 0) { throw 'A compilação dos testes falhou.' }
 $opcoes = @()
 if ($Integracao -or $Interface) { $opcoes += '--integracao' }
 if ($Interface) { $opcoes += '--interface' }
-$classe = if ($CadastroProfissional) { 'VerificacaoCadastroProfissional' }
+$classe = if ($CorrecoesEtapa21) { 'VerificacaoCorrecoesEtapa21' }
+elseif ($CadastroProfissional) { 'VerificacaoCadastroProfissional' }
 elseif ($Responsaveis) { 'VerificacaoEdicaoResponsavel' }
 elseif ($Retencao) { 'VerificacaoRetencao' }
 else { 'VerificacaoCadastroFrequencia' }

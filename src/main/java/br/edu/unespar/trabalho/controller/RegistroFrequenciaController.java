@@ -12,6 +12,7 @@ import javafx.scene.Parent;
 import javafx.scene.control.*;
 import javafx.util.StringConverter;
 import java.time.LocalDate;
+import java.util.Objects;
 
 /**
  * Controla o registro, a correção e a exclusão de frequências pelo perfil ou pela planilha mensal.
@@ -31,6 +32,7 @@ public class RegistroFrequenciaController {
     private long cpf;
     private Frequencia selecionada;
     private Integer medidaNaoElegivel;
+    private boolean recarregandoMedidas;
     private Runnable aoSalvar = () -> {};
     private final FrequenciaDAO dao = new FrequenciaDAO();
 
@@ -73,6 +75,7 @@ public class RegistroFrequenciaController {
             atualizarHoras(selecionada==null);
         });
         cmbMedida.valueProperty().addListener((o,a,b)-> {
+            if (recarregandoMedidas) return;
             if (b != null) medidaNaoElegivel = null;
             atualizarHoras(selecionada==null);
         });
@@ -93,9 +96,9 @@ public class RegistroFrequenciaController {
         boolean contabiliza=pode(HORAS_PSC_REGISTRAR) && cmbStatus.getValue()==StatusPresenca.PRESENTE
                 && cmbMedida.getValue()!=null && cmbMedida.getValue().isPSC();
         txtHoras.setDisable(!contabiliza);
-        if(!contabiliza) txtHoras.setText(selecionada != null && !pode(HORAS_PSC_REGISTRAR)
+        if(!contabiliza && medidaNaoElegivel == null) txtHoras.setText(selecionada != null && !pode(HORAS_PSC_REGISTRAR)
                 ? Integer.toString(selecionada.getHorasContabilizadas()) : "0");
-        else if(sugerir) ValidacaoFormulario.carregarExistente(txtHoras,
+        else if(contabiliza && sugerir) ValidacaoFormulario.carregarExistente(txtHoras,
                 cmbAtividade.getValue()==null ? "0" : Integer.toString(cmbAtividade.getValue().getCargaHoraria()));
     }
 
@@ -122,11 +125,22 @@ public class RegistroFrequenciaController {
     }
 
     private void carregarMedidas(LocalDate data, Integer medidaAtual) {
-        cmbMedida.setItems(FXCollections.observableArrayList(pode(FREQUENCIA_MEDIDA_VINCULAR)
-                ? new MedidaSocioeducativaDAO().listarElegiveisParaFrequencia(cpf, data) : java.util.List.of()));
-        cmbMedida.setValue(cmbMedida.getItems().stream()
-                .filter(m -> medidaAtual != null && medidaAtual == m.getIdMedida()).findFirst().orElse(null));
-        medidaNaoElegivel = cmbMedida.getValue() == null && pode(FREQUENCIA_MEDIDA_VINCULAR) ? medidaAtual : null;
+        boolean podeVincular = pode(FREQUENCIA_MEDIDA_VINCULAR);
+        var elegiveis = podeVincular
+                ? new MedidaSocioeducativaDAO().listarElegiveisParaFrequencia(cpf, data)
+                : java.util.List.<MedidaSocioeducativa>of();
+        var medida = elegiveis.stream().filter(m -> Objects.equals(medidaAtual,m.getIdMedida())).findFirst().orElse(null);
+        medidaNaoElegivel = medida == null && podeVincular ? medidaAtual : null;
+        recarregandoMedidas = true;
+        try {
+            cmbMedida.setItems(FXCollections.observableArrayList(elegiveis));
+            cmbMedida.setValue(medida);
+        } finally {
+            recarregandoMedidas = false;
+        }
+        atualizarHoras(false);
+        if (medidaNaoElegivel != null)
+            lblMensagem.setText("A medida anterior não abrange essa data. Selecione uma medida vigente ou use Sem vínculo.");
     }
 
     private void atualizarJustificativa() {
@@ -179,7 +193,8 @@ public class RegistroFrequenciaController {
         atualizarHoras(false);
         txtObservacoes.setText(f.getObservacoes()==null ? "" : f.getObservacoes());
         atualizarJustificativa();
-        lblMensagem.setText(pode(FREQUENCIA_EDITAR) ? "Corrija os campos necessários e salve." : "Lançamento selecionado.");
+        if (medidaNaoElegivel == null)
+            lblMensagem.setText(pode(FREQUENCIA_EDITAR) ? "Corrija os campos necessários e salve." : "Lançamento selecionado.");
     }
 
     @FXML public void semMedida() { medidaNaoElegivel = null; cmbMedida.setValue(null); atualizarHoras(false); }
@@ -203,17 +218,39 @@ public class RegistroFrequenciaController {
             if (selecionada != null) dpDataCorrecao.commitValue();
             if (medidaNaoElegivel != null)
                 throw new IllegalArgumentException("A medida anterior não abrange essa data. Selecione uma medida vigente ou use Sem vínculo.");
-            Frequencia f=new Frequencia(); f.setCpfAdolescente(cpf); f.setIdAtividade(cmbAtividade.getValue().getIdAtividade());
-            f.setDataPresenca(selecionada == null ? dpData.getValue() : dpDataCorrecao.getValue());
-            f.setStatusPresenca(cmbStatus.getValue());
-            if (pode(HORAS_PSC_REGISTRAR)) f.setHorasCumpridas(f.isPresente() && cmbMedida.getValue()!=null
-                    && cmbMedida.getValue().isPSC()?Integer.parseInt(txtHoras.getText().trim()):0);
-            f.setIdMedida(cmbMedida.getValue()==null?null:cmbMedida.getValue().getIdMedida());
+            boolean novo = selecionada == null;
+            int atividade = cmbAtividade.getValue().getIdAtividade();
+            LocalDate data = novo ? dpData.getValue() : dpDataCorrecao.getValue();
+            if (data == null) throw new IllegalArgumentException("Informe a data corrigida.");
+            StatusPresenca status = cmbStatus.getValue();
+            if (status == null) throw new IllegalArgumentException("Informe a situação da frequência.");
+            var medida = cmbMedida.getValue();
+            Integer idMedida = medida == null ? null : medida.getIdMedida();
+            boolean alterarVinculo = novo || pode(FREQUENCIA_MEDIDA_VINCULAR)
+                    && !Objects.equals(idMedida, selecionada.getIdMedida());
+            if (!novo && alterarVinculo && status == StatusPresenca.PRESENTE
+                    && selecionada.getHorasContabilizadas() > 0 && (medida == null || !medida.isPSC())) {
+                var aviso = new Alert(Alert.AlertType.CONFIRMATION,
+                        "O novo vínculo não contabiliza as horas de PSC deste lançamento. Deseja continuar?",
+                        ButtonType.YES, ButtonType.NO);
+                if (lblMensagem.getScene() != null) aviso.initOwner(lblMensagem.getScene().getWindow());
+                if (aviso.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
+            }
+            Frequencia f = new Frequencia();
+            f.setCpfAdolescente(cpf);
+            if (novo || atividade != selecionada.getIdAtividade()) f.setIdAtividade(atividade);
+            if (novo || !data.equals(selecionada.getDataPresenca())) f.setDataPresenca(data);
+            if (novo || status != selecionada.getStatusPresenca()) f.setStatusPresenca(status);
+            if (alterarVinculo) f.setIdMedida(idMedida);
+            if (pode(HORAS_PSC_REGISTRAR)) {
+                int horas = status == StatusPresenca.PRESENTE && medida != null && medida.isPSC()
+                        ? Integer.parseInt(txtHoras.getText().trim()) : 0;
+                if (novo || horas != selecionada.getHorasContabilizadas()) f.setHorasCumpridas(horas);
+            }
             if (txtObservacoes.isEditable() && txtObservacoes.isVisible()
-                    && (selecionada == null || !java.util.Objects.toString(selecionada.getObservacoes(), "").equals(txtObservacoes.getText())))
+                    && (novo || !Objects.toString(selecionada.getObservacoes(), "").equals(txtObservacoes.getText())))
                 f.setObservacoes(txtObservacoes.getText());
-            if(f.getHorasContabilizadas()>0) exigir(HORAS_PSC_REGISTRAR);
-            if(selecionada==null) dao.registrar(f); else dao.atualizar(selecionada, f);
+            if (novo) dao.registrar(f); else dao.atualizar(selecionada, f, alterarVinculo);
             carregarDia(); aoSalvar.run(); lblMensagem.setText("Frequência salva. Totais recalculados.");
         } catch(NumberFormatException e) { lblMensagem.setText("Informe horas inteiras entre 0 e 24."); }
         catch(java.time.DateTimeException e) { lblMensagem.setText("Informe uma data existente no formato DD/MM/AAAA."); }

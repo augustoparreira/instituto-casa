@@ -13,7 +13,7 @@ com `CASA_DB_URL`, `CASA_DB_USER` e `CASA_DB_PASSWORD` ou com as propriedades JV
    equivalentes ou perfis inválidos, a transação é revertida. Revise os registros antes de tentar novamente.
    Conclua as demais migrações pendentes na [ordem de preparação](docs/manutencao-tecnica.md#preparar-e-atualizar-uma-base),
    incluindo `sql/identificador_profissional.sql` após a retenção e
-   `sql/permissoes_individuais.sql` em seguida. Confira os
+   `sql/permissoes_individuais.sql` e `sql/controle_versao_frequencia.sql` em seguida. Confira os
    privilégios de leitura, inclusão e atualização do identificador para a conta JDBC.
 3. Num terminal interativo, execute a classe
    `br.edu.unespar.trabalho.util.AdministracaoInicial` com o argumento `migrar-senhas`.

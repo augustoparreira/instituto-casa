@@ -59,7 +59,7 @@ final class ContratoEsquemaJdbc {
                     "reincidencia tipo_medida data_inicio historico_infracional duracao_meses duracao_horas data_fim", false),
             new Tabela("atividade", "id_atividade nome_atividade tipo carga_horaria",
                     "id_atividade nome_atividade tipo carga_horaria", "", false),
-            new Tabela("frequencia", "cpf_adolescente id_atividade data_presenca status_presenca horas_cumpridas id_medida observacoes",
+            new Tabela("frequencia", "cpf_adolescente id_atividade data_presenca status_presenca horas_cumpridas id_medida observacoes versao_edicao",
                     "cpf_adolescente id_atividade data_presenca status_presenca horas_cumpridas id_medida observacoes",
                     "id_atividade data_presenca status_presenca horas_cumpridas id_medida observacoes", true),
             new Tabela("eventoagenda", "id_evento titulo tipo data_evento hora_inicio hora_fim local_evento observacoes status cpf_adolescente cpf_equipe",
@@ -75,7 +75,8 @@ final class ContratoEsquemaJdbc {
                     false, "id_desligamento")
     );
 
-    private record Coluna(boolean ler, boolean inserir, boolean atualizar, boolean identidade, boolean textoOpcional) {}
+    private record Coluna(boolean ler, boolean inserir, boolean atualizar, boolean identidade,
+                          boolean textoOpcional, boolean versaoFrequencia) {}
     private record Permissoes(boolean excluir, boolean bloquearContas, HashMap<String, Coluna> colunas) {}
 
     private static final String CONSULTA = """
@@ -88,7 +89,10 @@ final class ContratoEsquemaJdbc {
                    pg_catalog.has_table_privilege(c.oid, 'UPDATE,DELETE,TRUNCATE'),
                    NOT a.attnotnull AND a.attgenerated = '' AND (
                        a.atttypid = 'pg_catalog.text'::pg_catalog.regtype OR
-                       (a.atttypid = 'pg_catalog.varchar'::pg_catalog.regtype AND a.atttypmod = -1))
+                       (a.atttypid = 'pg_catalog.varchar'::pg_catalog.regtype AND a.atttypmod = -1)),
+                   a.atttypid = 'pg_catalog.uuid'::pg_catalog.regtype AND a.attnotnull AND a.atthasdef
+                       AND EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid = c.oid
+                           AND t.tgname = 'renovar_versao_frequencia' AND t.tgenabled IN ('O','A'))
             FROM pg_catalog.unnest(?::text[]) AS nomes(nome)
             JOIN pg_catalog.pg_class c ON c.oid = pg_catalog.to_regclass(nomes.nome) AND c.relkind IN ('r','p')
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -119,7 +123,8 @@ final class ContratoEsquemaJdbc {
                         encontradas.put(tabela, new Permissoes(resultado.getBoolean(7), resultado.getBoolean(8), new HashMap<>()));
                     }
                     encontradas.get(tabela).colunas().put(resultado.getString(2), new Coluna(resultado.getBoolean(3),
-                            resultado.getBoolean(4), resultado.getBoolean(5), resultado.getBoolean(6), resultado.getBoolean(9)));
+                            resultado.getBoolean(4), resultado.getBoolean(5), resultado.getBoolean(6),
+                            resultado.getBoolean(9), resultado.getBoolean(10)));
                 }
             }
         } finally {
@@ -138,6 +143,9 @@ final class ContratoEsquemaJdbc {
             if ("equipetecnica".equals(exigida.nome()) && !atual.colunas().get("identificador_profissional").textoOpcional()) {
                 throw new ConfiguracaoConexao.Falha("A coluna equipetecnica.identificador_profissional deve aceitar valores nulos "
                         + "e ser gravável, com tipo text ou varchar sem limite.");
+            }
+            if ("frequencia".equals(exigida.nome()) && !atual.colunas().get("versao_edicao").versaoFrequencia()) {
+                throw esquema("frequencia.versao_edicao e o gatilho renovar_versao_frequencia");
             }
             exigirPermissoes(exigida.nome(), atual, exigida.ler(), Coluna::ler, "leitura");
             exigirPermissoes(exigida.nome(), atual, exigida.inserir(), Coluna::inserir, "inclusão");
